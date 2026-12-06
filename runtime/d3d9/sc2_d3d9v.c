@@ -3690,8 +3690,14 @@ static int pixels_rgba(uint32_t f, const uint8_t *s, size_t n, uint8_t *o)
         case 28: o[0] = o[1] = o[2] = 0; o[3] = s[i]; break;
         case 50: o[0] = o[1] = o[2] = s[i]; o[3] = 255; break;
         case 51: o[0] = o[1] = o[2] = s[2 * i]; o[3] = s[2 * i + 1]; break;
-        case 36: /* D3DFMT_A16B16G16R16 (UNORM16 RGBA -> UNORM8 RGBA, Source Engine lightmaps!) */
-            o[0] = s[8 * i + 1]; o[1] = s[8 * i + 3]; o[2] = s[8 * i + 5]; o[3] = s[8 * i + 7]; break;
+        case 36: /* D3DFMT_A16B16G16R16 (UNORM16 RGBA -> UNORM8 RGBA, preserve dim HDR lightmaps!) */
+            for (int c = 0; c < 4; c++) {
+                uint32_t v = (uint32_t)s[8 * i + 2 * c] | ((uint32_t)s[8 * i + 2 * c + 1] << 8);
+                uint32_t q = (v + 128u) >> 8;
+                if (q == 0 && v >= 24u) q = 1u;
+                o[c] = (uint8_t)(q > 255u ? 255u : q);
+            }
+            break;
         case 63: /* D3DFMT_Q8W8V8U8 (SNORM8 -> UNORM8) */
             o[0] = (uint8_t)((int)(int8_t)s[4 * i + 0] + 128);
             o[1] = (uint8_t)((int)(int8_t)s[4 * i + 1] + 128);

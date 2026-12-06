@@ -668,8 +668,10 @@ void hal_poll_input(HalInput *out) {
             if (curr_o) g_mouse_mk |= 0x0002u; else g_mouse_mk &= ~0x0002u;
             recomp_post_win32_msg(0, curr_o ? 0x0204u : 0x0205u, g_mouse_mk, lp);
         }
-        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B);
-        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TOUCH_PAD, 0x0D, 0x0D);
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TRIANGLE,  'O',  0);    /* O = Objectives */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_SQUARE,    0x09, 0);    /* Tab = Close/Toggle Inventory */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TOUCH_PAD, 0x09, 0);    /* Tab = Close/Toggle Inventory */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B); /* ESC = Close Menu */
     }
 
     g_prev_buttons = b;
