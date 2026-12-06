@@ -1026,6 +1026,12 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
             stdcall_ret(cpu, nargs, loaded_base);
             return;
         }
+        /* Optional unloaded Source tool DLLs (hammer/p4lib) -> return NULL */
+        if (strstr(dname, "hammer") || strstr(dname, "p4lib")) {
+            fprintf(stderr, "[win32] %s(\"%s\") -> NULL (optional)\n", name, dname);
+            stdcall_ret(cpu, nargs, 0u);
+            return;
+        }
         fprintf(stderr, "[win32] %s(\"%s\") (stub)\n", name, dname);
         if (g_dll_count < MAX_DLL_HANDLES) {
             uint32_t id = g_dll_count++;
@@ -1046,6 +1052,10 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         } else {
             snprintf(ord_buf, sizeof(ord_buf), "ord#%u", pname & 0xFFFFu);
             fn = ord_buf;
+        }
+        if (strcmp(fn, "BuiltDebug") == 0) {
+            stdcall_ret(cpu, 2, 0u);
+            return;
         }
         /* First check if hmod is a loaded lifted PE module */
         extern int recomp_is_loaded_module_base(uint32_t base);

@@ -2,6 +2,7 @@
 #include "recomp_import_handlers.h"
 
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -178,6 +179,97 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     }
     if (strcmp(name, "SetEnvironmentVariableA") == 0) {
         stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetThreadPriority") == 0) {
+        stdcall_ret(cpu, 1, 0u); /* THREAD_PRIORITY_NORMAL */
+        return 1;
+    }
+    if (strcmp(name, "SetThreadPriority") == 0) {
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "SetThreadAffinityMask") == 0) {
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "ResumeThread") == 0 || strcmp(name, "SuspendThread") == 0) {
+        stdcall_ret(cpu, 1, 0u);
+        return 1;
+    }
+    if (strcmp(name, "SwitchToThread") == 0) {
+        sched_yield();
+        stdcall_ret(cpu, 0, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetCurrentThread") == 0) {
+        stdcall_ret(cpu, 0, 0xFFFFFFFEu);
+        return 1;
+    }
+    if (strcmp(name, "GetCurrentProcess") == 0) {
+        stdcall_ret(cpu, 0, 0xFFFFFFFFu);
+        return 1;
+    }
+    if (strcmp(name, "DuplicateHandle") == 0) {
+        uint32_t hsrc = arg32(cpu, 1), ptgt = arg32(cpu, 3);
+        if (ptgt) mem_w32(cpu, ptgt, hsrc);
+        stdcall_ret(cpu, 7, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetExitCodeThread") == 0 || strcmp(name, "GetExitCodeProcess") == 0) {
+        uint32_t pcode = arg32(cpu, 1);
+        if (pcode) mem_w32(cpu, pcode, 0u);
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetUserDefaultLCID") == 0 || strcmp(name, "GetSystemDefaultLCID") == 0) {
+        stdcall_ret(cpu, 0, 0x0409u); /* en-US */
+        return 1;
+    }
+    if (strcmp(name, "GetUserDefaultLangID") == 0 || strcmp(name, "GetSystemDefaultLangID") == 0 ||
+        strcmp(name, "GetUserDefaultUILanguage") == 0 || strcmp(name, "GetSystemDefaultUILanguage") == 0) {
+        stdcall_ret(cpu, 0, 0x0409u);
+        return 1;
+    }
+    if (strcmp(name, "IsValidLocale") == 0) {
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "IsValidCodePage") == 0) {
+        stdcall_ret(cpu, 1, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetLocaleInfoA") == 0) {
+        uint32_t lctype = arg32(cpu, 1), pbuf = arg32(cpu, 2), cch = arg32(cpu, 3);
+        const char *val = "1252";
+        if ((lctype & 0xFFFFu) == 0x0001u || (lctype & 0xFFFFu) == 0x0002u) val = "English";
+        else if ((lctype & 0xFFFFu) == 0x0003u) val = "ENU";
+        else if ((lctype & 0xFFFFu) == 0x000Eu) val = ".";
+        else if ((lctype & 0xFFFFu) == 0x000Fu) val = ",";
+        uint32_t len = (uint32_t)strlen(val) + 1u;
+        if (pbuf && cch >= len) memcpy(cpu->mem + pbuf, val, len);
+        stdcall_ret(cpu, 4, len);
+        return 1;
+    }
+    if (strcmp(name, "EnumSystemLocalesA") == 0) {
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "RegisterWindowMessageA") == 0 || strcmp(name, "RegisterWindowMessageW") == 0) {
+        static uint32_t next_msg = 0xC001u;
+        stdcall_ret(cpu, 1, next_msg++);
+        return 1;
+    }
+    if (strcmp(name, "OleInitialize") == 0 || strcmp(name, "CoInitialize") == 0) {
+        stdcall_ret(cpu, 1, 0u);
+        return 1;
+    }
+    if (strcmp(name, "OleUninitialize") == 0 || strcmp(name, "CoUninitialize") == 0) {
+        stdcall_ret(cpu, 0, 0u);
+        return 1;
+    }
+    if (strcmp(name, "CoInitializeEx") == 0) {
+        stdcall_ret(cpu, 2, 0u);
         return 1;
     }
     if (strcmp(name, "GetFullPathNameA") == 0) {

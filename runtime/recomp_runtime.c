@@ -266,6 +266,14 @@ int recomp_load_pe_ex(RecompCpu *cpu, const char *exe_path, uint32_t override_ba
         if (vsize > rsize) {
             memset(cpu->mem + image_base + vaddr + rsize, 0, vsize - rsize);
         }
+        /* Dark Messiah .sll wrapper stores original _DllMainCRTStartup RVA at +4 */
+        if (memcmp(s, ".sll\0\0\0\0", 8) == 0 && rsize >= 8 && rptr + 8 <= (uint32_t)fsize) {
+            uint32_t sll_magic = rd_u32(buf + rptr);
+            uint32_t orig_ep   = rd_u32(buf + rptr + 4);
+            if (sll_magic == 0x05101801u && orig_ep) {
+                entry_rva = orig_ep;
+            }
+        }
     }
 
     if (image_base != orig_base && reloc_rva && reloc_size) {

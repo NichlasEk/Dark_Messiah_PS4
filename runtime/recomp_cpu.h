@@ -657,6 +657,65 @@ static inline void fpu_cmp(RecompCpu *cpu, double a, double b) {
 static inline uint16_t fpu_get_sw(const RecompCpu *cpu) {
     return (uint16_t)((cpu->fp_sw & ~0x3800u) | ((cpu->fp_top & 7) << 11));
 }
+static inline double mem_rf80(RecompCpu *cpu, uint32_t addr) {
+    uint64_t mant = mem_r64(cpu, addr);
+    uint16_t se   = mem_r16(cpu, addr + 8u);
+    int sign = (se >> 15) & 1;
+    int exp  = (se & 0x7FFFu) - 16383;
+    if ((se & 0x7FFFu) == 0 && mant == 0) return sign ? -0.0 : 0.0;
+    if ((se & 0x7FFFu) == 0x7FFFu) return (mant & 0x7FFFFFFFFFFFFFFFull) ? NAN : (sign ? -INFINITY : INFINITY);
+    double v = ldexp((double)mant, exp - 63);
+    return sign ? -v : v;
+}
+static inline void mem_wf80(RecompCpu *cpu, uint32_t addr, double v) {
+    if (v == 0.0) {
+        mem_w64(cpu, addr, 0ull);
+        mem_w16(cpu, addr + 8u, signbit(v) ? 0x8000u : 0x0000u);
+        return;
+    }
+    int sign = signbit(v) ? 0x8000 : 0;
+    double av = fabs(v);
+    int exp = 0;
+    double frac = frexp(av, &exp);
+    uint64_t mant = (uint64_t)(frac * 18446744073709551616.0);
+    uint16_t se = (uint16_t)(sign | ((exp - 1 + 16383) & 0x7FFF));
+    mem_w64(cpu, addr, mant);
+    mem_w16(cpu, addr + 8u, se);
+}
+static inline void fpu_save_state(RecompCpu *cpu, uint32_t addr) {
+    mem_w32(cpu, addr + 0u,  cpu->fp_cw);
+    mem_w32(cpu, addr + 4u,  fpu_get_sw(cpu));
+    mem_w32(cpu, addr + 8u,  0xFFFFu);
+    mem_w32(cpu, addr + 12u, 0u);
+    mem_w32(cpu, addr + 16u, 0u);
+    mem_w32(cpu, addr + 20u, 0u);
+    mem_w32(cpu, addr + 24u, 0u);
+    for (int i = 0; i < 8; ++i) {
+        mem_wf80(cpu, addr + 28u + (uint32_t)i * 10u, *fpu_slot(cpu, i));
+    }
+    cpu->fp_cw = 0x037Fu;
+    cpu->fp_sw = 0;
+    cpu->fp_top = 0;
+}
+static inline void fpu_restore_state(RecompCpu *cpu, uint32_t addr) {
+    cpu->fp_cw = (uint16_t)mem_r32(cpu, addr + 0u);
+    uint16_t sw = (uint16_t)mem_r32(cpu, addr + 4u);
+    cpu->fp_sw = sw;
+    cpu->fp_top = (sw >> 11) & 7;
+    for (int i = 0; i < 8; ++i) {
+        *fpu_slot(cpu, i) = mem_rf80(cpu, addr + 28u + (uint32_t)i * 10u);
+    }
+}
+static inline void fpu_fxam(RecompCpu *cpu) {
+    double v = *fpu_slot(cpu, 0);
+    uint16_t sw = (uint16_t)(cpu->fp_sw & ~0x4700u);
+    if (signbit(v)) sw |= 0x0200u;
+    if (isnan(v)) sw |= 0x0100u;
+    else if (isinf(v)) sw |= 0x0500u;
+    else if (v == 0.0) sw |= 0x4000u;
+    else sw |= 0x0400u;
+    cpu->fp_sw = (uint16_t)((sw & ~0x3800u) | ((cpu->fp_top & 7) << 11));
+}
 static inline int64_t fpu_round_int(const RecompCpu *cpu, double v) {
     uint16_t rc = (uint16_t)((cpu->fp_cw >> 10) & 3u);
     switch (rc) {

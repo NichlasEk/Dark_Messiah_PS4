@@ -122,6 +122,11 @@ def load_pe(exe_path: Path, override_base=None):
         data = raw[rptr : rptr + rsz]
         if va + len(data) <= len(image):
             image[va : va + len(data)] = data
+        if name == ".sll" and len(data) >= 8:
+            sll_magic, orig_ep_rva = struct.unpack_from("<II", data, 0)
+            if sll_magic == 0x05101801 and orig_ep_rva:
+                entry = base + orig_ep_rva
+                print(f"[lift] {exe_path.name}: using real _DllMainCRTStartup from .sll header -> 0x{entry:08x}")
         is_code = (bool(chars & 0x20000000) or name in (".text", ".m_data")) and name != ".sll"
         sections.append((name, base + va, len(data), is_code))
         if is_code:
@@ -193,8 +198,10 @@ def load_pe(exe_path: Path, override_base=None):
                     if in_ranges(fva, code_ranges):
                         exports.append(fva)
 
-    # Seed relocated code targets for hand-written assembly DLLs (e.g. smackw32.dll _UNSTEXT)
-    if exe_path.name.lower() == "smackw32.dll":
+    # Seed relocated code targets (C++ vtable methods, this-adjustor thunks, callbacks)
+    # Only include targets whose relocation site lies in a non-code section (.rdata/.data)
+    # so we catch 100% of vtable slots & thunks without splitting inline switch tables!
+    if reloc_targets:
         exports.extend(reloc_targets)
 
     return {
@@ -923,6 +930,7 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
         else:
             if op.size == 4: return f"(double)mem_rf32(cpu, {ea})"
             if op.size == 8: return f"mem_rf64(cpu, {ea})"
+            if op.size == 10: return f"mem_rf80(cpu, {ea})"
         raise ValueError(f"Unsupported fpu mem size {op.size} int={is_int}")
 
     if mnem == "fld":
@@ -951,6 +959,8 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
             return f"mem_wf32(cpu, {ea}, (float)(*fpu_slot(cpu, 0)));{pop_s}"
         if ops[0].size == 8:
             return f"mem_wf64(cpu, {ea}, *fpu_slot(cpu, 0));{pop_s}"
+        if ops[0].size == 10:
+            return f"mem_wf80(cpu, {ea}, *fpu_slot(cpu, 0));{pop_s}"
 
     if mnem in ("fist", "fistp"):
         pop_s = " fpu_pop(cpu);" if mnem == "fistp" else ""
@@ -1020,6 +1030,12 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
         return write_op(ops[0], "cpu->fp_cw", 2)
     if mnem == "fldcw":
         return f"cpu->fp_cw = {read_op(ops[0], 2)};"
+    if mnem in ("fnsave", "fsave"):
+        return f"fpu_save_state(cpu, {mem_addr_expr(ops[0])});"
+    if mnem == "frstor":
+        return f"fpu_restore_state(cpu, {mem_addr_expr(ops[0])});"
+    if mnem == "fxam":
+        return "fpu_fxam(cpu);"
     if mnem == "fchs": return "*fpu_slot(cpu, 0) = -(*fpu_slot(cpu, 0));"
     if mnem == "fabs": return "*fpu_slot(cpu, 0) = fabs(*fpu_slot(cpu, 0));"
     if mnem == "fsqrt": return "*fpu_slot(cpu, 0) = sqrt(*fpu_slot(cpu, 0));"
@@ -1319,7 +1335,7 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
         if mnem == "punpckhdq": return f"{{ {vt} _a = {d}, _b = {rd_s(ops[1])}; for (int _i=0;_i<{nd//2};_i++) {{ {d}.u32[_i*2]=_a.u32[_i+{nd//2}]; {d}.u32[_i*2+1]=_b.u32[_i+{nd//2}]; }} }}"
         if mnem == "punpcklbw": return f"{{ {vt} _a = {d}, _b = {rd_s(ops[1])}; for (int _i=0;_i<{nb//2};_i++) {{ {d}.u8[_i*2]=_a.u8[_i]; {d}.u8[_i*2+1]=_b.u8[_i]; }} }}"
         if mnem == "punpckhbw": return f"{{ {vt} _a = {d}, _b = {rd_s(ops[1])}; for (int _i=0;_i<{nb//2};_i++) {{ {d}.u8[_i*2]=_a.u8[_i+{nb//2}]; {d}.u8[_i*2+1]=_b.u8[_i+{nb//2}]; }} }}"
-        if mnem in ("psrlw", "psllw", "psraw", "psrld", "pslld", "psrad"):
+        if mnem in ("psrlw", "psllw", "psraw", "psrld", "pslld", "psrad", "psrlq", "psllq"):
             cnt = f"{ops[1].imm & 0xFF}u" if ops[1].type == cx86.X86_OP_IMM else f"({rd_s(ops[1])}).u32[0]"
             if mnem == "psrlw": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<{nw};_i++) {d}.u16[_i] = (_c < 16u) ? (uint16_t)({d}.u16[_i] >> _c) : 0u; }}"
             if mnem == "psllw": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<{nw};_i++) {d}.u16[_i] = (_c < 16u) ? (uint16_t)({d}.u16[_i] << _c) : 0u; }}"
@@ -1327,6 +1343,14 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
             if mnem == "psrld": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<{nd};_i++) {d}.u32[_i] = (_c < 32u) ? ({d}.u32[_i] >> _c) : 0u; }}"
             if mnem == "pslld": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<{nd};_i++) {d}.u32[_i] = (_c < 32u) ? ({d}.u32[_i] << _c) : 0u; }}"
             if mnem == "psrad": return f"{{ uint32_t _c = {cnt}; if (_c > 31u) _c = 31u; for (int _i=0;_i<{nd};_i++) {d}.i32[_i] = ({d}.i32[_i] >> _c); }}"
+            if mnem == "psrlq":
+                if vt == "RecompXmm": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<2;_i++) {d}.u64[_i] = (_c < 64u) ? ({d}.u64[_i] >> _c) : 0ull; }}"
+                return f"{{ uint32_t _c = {cnt}; {d}.u64 = (_c < 64u) ? ({d}.u64 >> _c) : 0ull; }}"
+            if mnem == "psllq":
+                if vt == "RecompXmm": return f"{{ uint32_t _c = {cnt}; for (int _i=0;_i<2;_i++) {d}.u64[_i] = (_c < 64u) ? ({d}.u64[_i] << _c) : 0ull; }}"
+                return f"{{ uint32_t _c = {cnt}; {d}.u64 = (_c < 64u) ? ({d}.u64 << _c) : 0ull; }}"
+        if mnem == "psubusw":
+            return f"{{ {vt} _s = {rd_s(ops[1])}; for (int _i=0;_i<{nw};_i++) {{ int32_t _t = (int32_t){d}.u16[_i] - (int32_t)_s.u16[_i]; {d}.u16[_i] = _t < 0 ? 0u : (uint16_t)_t; }} }}"
         if mnem == "pshufd":
             imm = ops[2].imm & 0xFF
             return f"{{ RecompXmm _s = {rd_s(ops[1])}; {d}.u32[0]=_s.u32[{imm&3}]; {d}.u32[1]=_s.u32[{(imm>>2)&3}]; {d}.u32[2]=_s.u32[{(imm>>4)&3}]; {d}.u32[3]=_s.u32[{(imm>>6)&3}]; }}"

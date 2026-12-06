@@ -42,6 +42,9 @@ CORE_DLLS = STAGE1_DLLS + [
     ("bin/binkw32.dll",           0x01D30000),
     ("mm/bin/client.dll",         0x01D70000),
     ("mm/bin/server.dll",         0x02330000),
+    ("bin/datamodel.dll",         0x02C80000),
+    ("bin/dmserializers.dll",     0x02D80000),
+    ("bin/valve_avi.dll",         0x02DB0000),
 ]
 
 
