@@ -136,10 +136,12 @@ static uint32_t g_key_queue_vk[32];
 static int      g_key_queue_dn[32];
 static int      g_key_q_head = 0, g_key_q_tail = 0;
 
-static float    g_cursor_x = 320.0f;
-static float    g_cursor_y = 240.0f;
-static int      g_mouse_x = 320;
-static int      g_mouse_y = 240;
+static float    g_cursor_x = 640.0f;
+static float    g_cursor_y = 360.0f;
+static int      g_mouse_x = 640;
+static int      g_mouse_y = 360;
+static int      g_fps_mode = 0;
+static uint32_t g_last_setcursor_ms = 0;
 static uint32_t g_mouse_mk = 0;
 static uint32_t g_last_lclick_ms = 0;
 static uint8_t  g_vk_down[256];
@@ -158,6 +160,11 @@ void hal_set_mouse_pos(int x, int y) {
     g_mouse_y = y;
     g_cursor_x = (float)x;
     g_cursor_y = (float)y;
+    int cx = g_width / 2, cy = g_height / 2;
+    if (x >= cx - 8 && x <= cx + 8 && y >= cy - 8 && y <= cy + 8) {
+        g_last_setcursor_ms = hal_get_time_ms();
+        g_fps_mode = 1;
+    }
 }
 
 int hal_get_vk_down(uint32_t vk) {
@@ -510,113 +517,159 @@ void hal_poll_input(HalInput *out) {
         return;
     }
 
+    /* Auto-release FPS mode when Source Engine stops centering cursor (Pause/Main Menu) */
+    if (g_fps_mode && (now - g_last_setcursor_ms) > 250u) {
+        g_fps_mode = 0;
+    }
+
     int l2_held = ok && ((b & ORBIS_PAD_BUTTON_L2) || pad.analogButtons.l2 > 80);
     int r2_held = ok && ((b & ORBIS_PAD_BUTTON_R2) || pad.analogButtons.r2 > 80);
-    uint32_t prev_r2 = (g_vk_down[0x10] != 0);
-    if ((uint32_t)r2_held != prev_r2) {
-        push_win32_key(0x10u, r2_held);
-    }
-    if (r2_held) g_mouse_mk |= 0x0004u; else g_mouse_mk &= ~0x0004u;
+    static int s_prev_r2_btn = 0, s_prev_l2_btn = 0;
+    static uint32_t s_prev_wasd_mask = 0;
 
-    /* Left Stick -> Virtual Mouse Cursor (0..639, 0..479) */
-    if (ok) {
-        int lx = (int)pad.leftStick.x - 128;
-        int ly = (int)pad.leftStick.y - 128;
-        const int dead = 18;
-        float fx = 0.0f, fy = 0.0f;
-        if (abs(lx) > dead) {
-            float n = (float)(abs(lx) - dead) / (float)(128 - dead);
-            fx = (lx < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
-        }
-        if (abs(ly) > dead) {
-            float n = (float)(abs(ly) - dead) / (float)(128 - dead);
-            fy = (ly < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
-        }
-        if (fx != 0.0f || fy != 0.0f) {
-            static const float speed_tbl[3] = { 0.65f, 1.00f, 1.45f };
-            float spd = 8.0f * speed_tbl[g_ovl_cursor_speed % 3] * (l2_held ? 0.35f : 1.0f) * ((float)dt_ms / 16.67f);
-            g_cursor_x += fx * spd;
-            g_cursor_y += fy * spd;
-            if (g_cursor_x < 0.0f) g_cursor_x = 0.0f;
-            if (g_cursor_x > (float)(g_width - 1)) g_cursor_x = (float)(g_width - 1);
-            if (g_cursor_y < 0.0f) g_cursor_y = 0.0f;
-            if (g_cursor_y > (float)(g_height - 1)) g_cursor_y = (float)(g_height - 1);
-            int nx = (int)(g_cursor_x + 0.5f);
-            int ny = (int)(g_cursor_y + 0.5f);
-            if (nx != g_mouse_x || ny != g_mouse_y) {
-                g_mouse_x = nx;
-                g_mouse_y = ny;
-                uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
-                recomp_post_win32_msg(0, 0x0200u, g_mouse_mk, lp);
+    if (g_fps_mode) {
+        /* ---- Dark Messiah 3D FPS DualShock 4 Controls ----
+         * Left Stick: WASD movement, L3: Sprint (Shift)
+         * Right Stick: Smooth analog FPS mouselook (GetCursorPos delta from center)
+         * R2: Attack (MOUSE1), L2: Block/Cast (MOUSE2), R1: Kick (F), L1: Crouch (Ctrl)
+         * Cross: Jump (Space), Square: Use (E), Triangle: Objectives (O), Circle: Inventory (Tab)
+         * D-Pad Left/Right: Quickbar prev/next, D-Pad Up/Down: QuickSave (F6) / QuickLoad (F9)
+         * Options: Pause Menu (ESC) */
+        uint32_t wasd = 0;
+        if (ok) {
+            int lx = (int)pad.leftStick.x - 128;
+            int ly = (int)pad.leftStick.y - 128;
+            if (ly < -36) wasd |= 1u; /* W */
+            if (ly >  36) wasd |= 2u; /* S */
+            if (lx < -36) wasd |= 4u; /* A */
+            if (lx >  36) wasd |= 8u; /* D */
+
+            int rx = (int)pad.rightStick.x - 128;
+            int ry = (int)pad.rightStick.y - 128;
+            const int rdead = 16;
+            float fx = 0.0f, fy = 0.0f;
+            if (abs(rx) > rdead) {
+                float n = (float)(abs(rx) - rdead) / (float)(128 - rdead);
+                fx = (rx < 0 ? -1.0f : 1.0f) * (0.25f * n + 0.75f * n * n);
+            }
+            if (abs(ry) > rdead) {
+                float n = (float)(abs(ry) - rdead) / (float)(128 - rdead);
+                fy = (ry < 0 ? -1.0f : 1.0f) * (0.25f * n + 0.75f * n * n);
+            }
+            if (fx != 0.0f || fy != 0.0f) {
+                static const float sens_tbl[3] = { 0.75f, 1.15f, 1.60f };
+                float sens = 14.0f * sens_tbl[g_ovl_cursor_speed % 3] * ((float)dt_ms / 16.67f);
+                g_cursor_x += fx * sens;
+                g_cursor_y += fy * sens;
+                g_mouse_x = (int)(g_cursor_x + 0.5f);
+                g_mouse_y = (int)(g_cursor_y + 0.5f);
             }
         }
-    }
+        edge_vk_char(s_prev_wasd_mask, wasd, 1u, 'W', 0);
+        edge_vk_char(s_prev_wasd_mask, wasd, 2u, 'S', 0);
+        edge_vk_char(s_prev_wasd_mask, wasd, 4u, 'A', 0);
+        edge_vk_char(s_prev_wasd_mask, wasd, 8u, 'D', 0);
+        s_prev_wasd_mask = wasd;
 
-    uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
-
-    /* Cross -> Left Mouse Button */
-    int prev_x = (g_prev_buttons & ORBIS_PAD_BUTTON_CROSS) != 0;
-    int curr_x = (b & ORBIS_PAD_BUTTON_CROSS) != 0;
-    if (curr_x != prev_x) {
-        g_vk_down[0x01] = curr_x ? 1u : 0u;
-        if (curr_x) g_mouse_mk |= 0x0001u; else g_mouse_mk &= ~0x0001u;
-        uint32_t msg = curr_x ? 0x0201u : 0x0202u;
-        if (curr_x && g_last_lclick_ms > 0 && (now - g_last_lclick_ms) < 320u) {
-            msg = 0x0203u;
-            g_last_lclick_ms = 0;
-        } else if (curr_x) {
-            g_last_lclick_ms = now;
+        uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+        if (r2_held != s_prev_r2_btn) {
+            s_prev_r2_btn = r2_held;
+            g_vk_down[0x01] = r2_held ? 1u : 0u;
+            if (r2_held) g_mouse_mk |= 0x0001u; else g_mouse_mk &= ~0x0001u;
+            recomp_post_win32_msg(0, r2_held ? 0x0201u : 0x0202u, g_mouse_mk, lp);
         }
-        recomp_post_win32_msg(0, msg, g_mouse_mk, lp);
-    }
+        if (l2_held != s_prev_l2_btn) {
+            s_prev_l2_btn = l2_held;
+            g_vk_down[0x02] = l2_held ? 1u : 0u;
+            if (l2_held) g_mouse_mk |= 0x0002u; else g_mouse_mk &= ~0x0002u;
+            recomp_post_win32_msg(0, l2_held ? 0x0204u : 0x0205u, g_mouse_mk, lp);
+        }
 
-    /* Circle -> Right Mouse Button */
-    int prev_o = (g_prev_buttons & ORBIS_PAD_BUTTON_CIRCLE) != 0;
-    int curr_o = (b & ORBIS_PAD_BUTTON_CIRCLE) != 0;
-    if (curr_o != prev_o) {
-        g_vk_down[0x02] = curr_o ? 1u : 0u;
-        if (curr_o) g_mouse_mk |= 0x0002u; else g_mouse_mk &= ~0x0002u;
-        recomp_post_win32_msg(0, curr_o ? 0x0204u : 0x0205u, g_mouse_mk, lp);
-    }
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_CROSS,     0x20, 0); /* Space = Jump */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_SQUARE,    'E',  0); /* E = Use */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_R1,        'F',  0); /* F = Kick */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_L1,        0x11, 0); /* Ctrl = Crouch */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_L3,        0x10, 0); /* Shift = Sprint */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TRIANGLE,  'O',  0); /* O = Objectives */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_CIRCLE,    0x09, 0); /* Tab = Char sheet */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B); /* ESC = Pause */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_UP,        0x75, 0); /* F6 = QuickSave */
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_DOWN,      0x78, 0); /* F9 = QuickLoad */
+        if ((b & ORBIS_PAD_BUTTON_LEFT) && !(g_prev_buttons & ORBIS_PAD_BUTTON_LEFT))
+            recomp_post_win32_msg(0, 0x020Au, ((uint32_t)(120 & 0xFFFF) << 16), lp);
+        if ((b & ORBIS_PAD_BUTTON_RIGHT) && !(g_prev_buttons & ORBIS_PAD_BUTTON_RIGHT))
+            recomp_post_win32_msg(0, 0x020Au, ((uint32_t)((-120) & 0xFFFF) << 16), lp);
+    } else {
+        /* Release any held WASD keys when leaving FPS mode */
+        if (s_prev_wasd_mask) {
+            edge_vk_char(s_prev_wasd_mask, 0u, 1u, 'W', 0);
+            edge_vk_char(s_prev_wasd_mask, 0u, 2u, 'S', 0);
+            edge_vk_char(s_prev_wasd_mask, 0u, 4u, 'A', 0);
+            edge_vk_char(s_prev_wasd_mask, 0u, 8u, 'D', 0);
+            s_prev_wasd_mask = 0;
+        }
+        /* ---- Menu Mode: Left or Right Stick -> Virtual Mouse Cursor ---- */
+        if (ok) {
+            int lx = (int)pad.leftStick.x - 128;
+            int ly = (int)pad.leftStick.y - 128;
+            int rx = (int)pad.rightStick.x - 128;
+            int ry = (int)pad.rightStick.y - 128;
+            if (abs(rx) > abs(lx)) lx = rx;
+            if (abs(ry) > abs(ly)) ly = ry;
+            const int dead = 18;
+            float fx = 0.0f, fy = 0.0f;
+            if (abs(lx) > dead) {
+                float n = (float)(abs(lx) - dead) / (float)(128 - dead);
+                fx = (lx < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
+            }
+            if (abs(ly) > dead) {
+                float n = (float)(abs(ly) - dead) / (float)(128 - dead);
+                fy = (ly < 0 ? -1.0f : 1.0f) * (0.35f * n + 0.65f * n * n);
+            }
+            if (fx != 0.0f || fy != 0.0f) {
+                static const float speed_tbl[3] = { 0.65f, 1.00f, 1.45f };
+                float spd = 10.0f * speed_tbl[g_ovl_cursor_speed % 3] * (l2_held ? 0.35f : 1.0f) * ((float)dt_ms / 16.67f);
+                g_cursor_x += fx * spd;
+                g_cursor_y += fy * spd;
+                if (g_cursor_x < 0.0f) g_cursor_x = 0.0f;
+                if (g_cursor_x > (float)(g_width - 1)) g_cursor_x = (float)(g_width - 1);
+                if (g_cursor_y < 0.0f) g_cursor_y = 0.0f;
+                if (g_cursor_y > (float)(g_height - 1)) g_cursor_y = (float)(g_height - 1);
+                int nx = (int)(g_cursor_x + 0.5f);
+                int ny = (int)(g_cursor_y + 0.5f);
+                if (nx != g_mouse_x || ny != g_mouse_y) {
+                    g_mouse_x = nx;
+                    g_mouse_y = ny;
+                    uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+                    recomp_post_win32_msg(0, 0x0200u, g_mouse_mk, lp);
+                }
+            }
+        }
 
-    /* Right Stick + D-Pad -> Arrow Keys (Camera Pan) */
-    uint32_t dir_mask = 0;
-    if (ok) {
-        int rx = (int)pad.rightStick.x - 128;
-        int ry = (int)pad.rightStick.y - 128;
-        if ((b & ORBIS_PAD_BUTTON_LEFT)  || rx < -45) dir_mask |= 1u;
-        if ((b & ORBIS_PAD_BUTTON_UP)    || ry < -45) dir_mask |= 2u;
-        if ((b & ORBIS_PAD_BUTTON_RIGHT) || rx >  45) dir_mask |= 4u;
-        if ((b & ORBIS_PAD_BUTTON_DOWN)  || ry >  45) dir_mask |= 8u;
-    }
-    edge_vk_char(g_prev_dir_mask, dir_mask, 1u, 0x25u, 0);
-    edge_vk_char(g_prev_dir_mask, dir_mask, 2u, 0x26u, 0);
-    edge_vk_char(g_prev_dir_mask, dir_mask, 4u, 0x27u, 0);
-    edge_vk_char(g_prev_dir_mask, dir_mask, 8u, 0x28u, 0);
-    g_prev_dir_mask = dir_mask;
-
-    /* RTS Hotkeys */
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_SQUARE,    'A',  'a');
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TRIANGLE,  'S',  's');
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B);
-    edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TOUCH_PAD, 0x0D, 0x0D);
-
-    /* L1 / R1 -> Control Groups 1 & 2 (hold L2 to bind) */
-    int prev_l1 = (g_prev_buttons & ORBIS_PAD_BUTTON_L1) != 0;
-    int curr_l1 = (b & ORBIS_PAD_BUTTON_L1) != 0;
-    if (curr_l1 != prev_l1) {
-        if (curr_l1 && l2_held) push_win32_key(0x11u, 1);
-        push_win32_key('1', curr_l1);
-        if (curr_l1) recomp_post_win32_msg(0, 0x0102u, '1', 1u);
-        if (!curr_l1 && g_vk_down[0x11]) push_win32_key(0x11u, 0);
-    }
-    int prev_r1 = (g_prev_buttons & ORBIS_PAD_BUTTON_R1) != 0;
-    int curr_r1 = (b & ORBIS_PAD_BUTTON_R1) != 0;
-    if (curr_r1 != prev_r1) {
-        if (curr_r1 && l2_held) push_win32_key(0x11u, 1);
-        push_win32_key('2', curr_r1);
-        if (curr_r1) recomp_post_win32_msg(0, 0x0102u, '2', 1u);
-        if (!curr_r1 && g_vk_down[0x11]) push_win32_key(0x11u, 0);
+        uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+        int prev_x = (g_prev_buttons & ORBIS_PAD_BUTTON_CROSS) != 0;
+        int curr_x = (b & ORBIS_PAD_BUTTON_CROSS) != 0;
+        if (curr_x != prev_x) {
+            g_vk_down[0x01] = curr_x ? 1u : 0u;
+            if (curr_x) g_mouse_mk |= 0x0001u; else g_mouse_mk &= ~0x0001u;
+            uint32_t msg = curr_x ? 0x0201u : 0x0202u;
+            if (curr_x && g_last_lclick_ms > 0 && (now - g_last_lclick_ms) < 320u) {
+                msg = 0x0203u;
+                g_last_lclick_ms = 0;
+            } else if (curr_x) {
+                g_last_lclick_ms = now;
+            }
+            recomp_post_win32_msg(0, msg, g_mouse_mk, lp);
+        }
+        int prev_o = (g_prev_buttons & ORBIS_PAD_BUTTON_CIRCLE) != 0;
+        int curr_o = (b & ORBIS_PAD_BUTTON_CIRCLE) != 0;
+        if (curr_o != prev_o) {
+            g_vk_down[0x02] = curr_o ? 1u : 0u;
+            if (curr_o) g_mouse_mk |= 0x0002u; else g_mouse_mk &= ~0x0002u;
+            recomp_post_win32_msg(0, curr_o ? 0x0204u : 0x0205u, g_mouse_mk, lp);
+        }
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B);
+        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TOUCH_PAD, 0x0D, 0x0D);
     }
 
     g_prev_buttons = b;
