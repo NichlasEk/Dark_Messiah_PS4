@@ -761,8 +761,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
             if (recomp_dm_steam_c_export(cpu, name)) return 1;
         }
         if (strcmp(name, "SteamGetUser") == 0) {
-            uint32_t dst = arg32(cpu, 0), sz = arg32(cpu, 1);
+            uint32_t dst = arg32(cpu, 0), sz = arg32(cpu, 1), p_len = arg32(cpu, 2), p_err = arg32(cpu, 3);
             if (dst && sz > 7) memcpy(cpu->mem + dst, "Sareth", 7);
+            if (p_len) mem_w32(cpu, p_len, 6u);
+            if (p_err) mem_w32(cpu, p_err, 0u);
             cdecl_ret(cpu, 1u);
             return 1;
         }

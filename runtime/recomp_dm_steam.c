@@ -19,6 +19,19 @@
 
 extern int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int for_write);
 extern const char *recomp_get_game_root(void);
+extern pthread_t g_recomp_main_thread;
+extern uint32_t hal_get_time_ms(void);
+extern void hal_poll_input(void *out);
+
+static void steam_pump_wayland_keepalive(void) {
+    if (!pthread_equal(pthread_self(), g_recomp_main_thread)) return;
+    static uint32_t s_last_pump = 0;
+    uint32_t now = hal_get_time_ms();
+    if (now - s_last_pump >= 150u) {
+        s_last_pump = now;
+        hal_poll_input(NULL);
+    }
+}
 
 #define DM_STEAM_VTABLE_BASE_IDX  0x4000u
 #define DM_STEAM_VTABLE_SLOTS     96u
@@ -376,6 +389,7 @@ static inline void s_thiscall_ret(RecompCpu *cpu, int nargs, uint32_t ret) {
 
 /* Open a file (loose first, then VPK) */
 static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode, uint32_t p_size, uint32_t p_err) {
+    steam_pump_wayland_keepalive();
     const char *raw_name = p_name ? (const char *)(cpu->mem + p_name) : "";
     const char *mode = p_mode ? (const char *)(cpu->mem + p_mode) : "rb";
     int for_write = (strchr(mode, 'w') != NULL || strchr(mode, 'a') != NULL || strchr(mode, '+') != NULL);
