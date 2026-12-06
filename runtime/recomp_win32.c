@@ -273,6 +273,72 @@ static uint32_t g_wndproc_va = 0;
 static uint32_t g_hwnd = 0x50000001u;
 static uint32_t g_peek_count = 0;
 
+/* Windows VK <-> PS/2 Set-1 scancode mapping for Source Engine MapKey(lParam) */
+static uint32_t vk_to_ps2_scancode(uint32_t vk, uint32_t *out_ext) {
+    uint32_t sc = 0, ext = 0;
+    switch (vk) {
+        case 0x1B: sc = 0x01; break; /* ESC */
+        case '1': sc = 0x02; break; case '2': sc = 0x03; break; case '3': sc = 0x04; break;
+        case '4': sc = 0x05; break; case '5': sc = 0x06; break; case '6': sc = 0x07; break;
+        case '7': sc = 0x08; break; case '8': sc = 0x09; break; case '9': sc = 0x0A; break;
+        case '0': sc = 0x0B; break;
+        case 0x08: sc = 0x0E; break; /* BACKSPACE */
+        case 0x09: sc = 0x0F; break; /* TAB */
+        case 'Q': sc = 0x10; break; case 'W': sc = 0x11; break; case 'E': sc = 0x12; break;
+        case 'R': sc = 0x13; break; case 'T': sc = 0x14; break; case 'Y': sc = 0x15; break;
+        case 'U': sc = 0x16; break; case 'I': sc = 0x17; break; case 'O': sc = 0x18; break;
+        case 'P': sc = 0x19; break;
+        case 0x0D: sc = 0x1C; break; /* RETURN */
+        case 0x11: sc = 0x1D; break; /* CTRL */
+        case 'A': sc = 0x1E; break; case 'S': sc = 0x1F; break; case 'D': sc = 0x20; break;
+        case 'F': sc = 0x21; break; case 'G': sc = 0x22; break; case 'H': sc = 0x23; break;
+        case 'J': sc = 0x24; break; case 'K': sc = 0x25; break; case 'L': sc = 0x26; break;
+        case 0xC0: sc = 0x29; break; /* GRAVE / TILDE */
+        case 0x10: sc = 0x2A; break; /* SHIFT */
+        case 'Z': sc = 0x2C; break; case 'X': sc = 0x2D; break; case 'C': sc = 0x2E; break;
+        case 'V': sc = 0x2F; break; case 'B': sc = 0x30; break; case 'N': sc = 0x31; break;
+        case 'M': sc = 0x32; break;
+        case 0x12: sc = 0x38; break; /* ALT */
+        case 0x20: sc = 0x39; break; /* SPACE */
+        case 0x70: sc = 0x3B; break; case 0x71: sc = 0x3C; break; case 0x72: sc = 0x3D; break;
+        case 0x73: sc = 0x3E; break; case 0x74: sc = 0x3F; break; case 0x75: sc = 0x40; break;
+        case 0x76: sc = 0x41; break; case 0x77: sc = 0x42; break; case 0x78: sc = 0x43; break;
+        case 0x79: sc = 0x44; break; case 0x7A: sc = 0x57; break; case 0x7B: sc = 0x58; break;
+        case 0x26: sc = 0x48; ext = 1; break; /* UP */
+        case 0x25: sc = 0x4B; ext = 1; break; /* LEFT */
+        case 0x27: sc = 0x4D; ext = 1; break; /* RIGHT */
+        case 0x28: sc = 0x50; ext = 1; break; /* DOWN */
+        default: sc = 0; break;
+    }
+    if (out_ext) *out_ext = ext;
+    return sc;
+}
+
+static uint32_t vk_to_ps2_lparam(uint32_t vk, int down) {
+    uint32_t ext = 0;
+    uint32_t sc = vk_to_ps2_scancode(vk, &ext);
+    uint32_t lp = 1u | (sc << 16) | (ext << 24);
+    if (!down) lp |= 0xC0000000u;
+    return lp;
+}
+
+uint32_t recomp_map_virtual_key(uint32_t code, uint32_t map_type) {
+    if (map_type == 0u || map_type == 4u) { /* MAPVK_VK_TO_VSC / EX */
+        return vk_to_ps2_scancode(code, NULL);
+    }
+    if (map_type == 1u || map_type == 3u) { /* MAPVK_VSC_TO_VK / EX */
+        for (uint32_t vk = 1; vk < 256; ++vk) {
+            if (vk_to_ps2_scancode(vk, NULL) == (code & 0xFFu)) return vk;
+        }
+        return 0u;
+    }
+    if (map_type == 2u) { /* MAPVK_VK_TO_CHAR */
+        if ((code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9') || code == ' ') return code;
+        return 0u;
+    }
+    return code;
+}
+
 /* Real Win32 message queue for PostMessageA / PeekMessageA / GetMessageA */
 typedef struct WinMsg {
     uint32_t hwnd;
@@ -1428,6 +1494,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
             mem_w32(cpu, pmsg + 0, g_hwnd);
             mem_w32(cpu, pmsg + 4, dn ? 0x0100u : 0x0101u); /* WM_KEYDOWN / WM_KEYUP */
             mem_w32(cpu, pmsg + 8, vk);
+            mem_w32(cpu, pmsg + 12, vk_to_ps2_lparam(vk, dn));
             stdcall_ret(cpu, 5, 1);
             return;
         }
@@ -1452,6 +1519,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
                 mem_w32(cpu, pmsg + 0, g_hwnd);
                 mem_w32(cpu, pmsg + 4, dn ? 0x0100u : 0x0101u);
                 mem_w32(cpu, pmsg + 8, vk);
+                mem_w32(cpu, pmsg + 12, vk_to_ps2_lparam(vk, dn));
             } else {
                 mem_w32(cpu, pmsg + 0, g_hwnd);
                 mem_w32(cpu, pmsg + 4, 0x0000u); /* WM_NULL */

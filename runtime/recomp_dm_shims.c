@@ -603,9 +603,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         return 1;
     }
     if (strcmp(name, "MapVirtualKeyA") == 0 || strcmp(name, "MapVirtualKeyExA") == 0) {
+        extern uint32_t recomp_map_virtual_key(uint32_t code, uint32_t map_type);
         int nargs = (strcmp(name, "MapVirtualKeyExA") == 0) ? 3 : 2;
-        uint32_t code = arg32(cpu, 0);
-        stdcall_ret(cpu, nargs, code);
+        uint32_t code = arg32(cpu, 0), mtype = arg32(cpu, 1);
+        stdcall_ret(cpu, nargs, recomp_map_virtual_key(code, mtype));
         return 1;
     }
     if (strcmp(name, "VkKeyScanA") == 0 || strcmp(name, "VkKeyScanExA") == 0) {
