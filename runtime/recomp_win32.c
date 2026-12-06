@@ -104,10 +104,11 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
         }
     }
 #endif
-    /* Fast-path: check exact case direct path before walking directories with opendir() */
+    /* Fast-path: check exact case direct path via stat() before walking directories with opendir() */
     if (rel[0]) {
+        struct stat st_fast;
         snprintf(out, out_sz, "%s/%s", root, rel);
-        if (access(out, F_OK) == 0) {
+        if (stat(out, &st_fast) == 0) {
             return 0;
         }
     }
@@ -123,9 +124,10 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
         }
         size_t cur = strlen(out);
         if (cur + 1 + strlen(comp) < out_sz) {
+            struct stat st_comp;
             out[cur] = '/';
             strcpy(out + cur + 1, comp);
-            if (access(out, F_OK) == 0) {
+            if (stat(out, &st_comp) == 0) {
                 comp = strtok_r(NULL, "/", &tok_save);
                 continue;
             }

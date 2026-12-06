@@ -17,14 +17,34 @@ extern void recomp_rebind_all_imports(RecompCpu *cpu);
 extern uint32_t recomp_ensure_module_attached(RecompCpu *cpu, uint32_t base);
 
 #ifdef __PS4__
+#include <fcntl.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <orbis/libkernel.h>
+static int g_ps4_log_fd = -1;
 void ps4_trace(const char *msg) {
-    static int s_init = 0;
-    if (!s_init) { s_init = 1; mkdir("/data/darkmessiah", 0777); }
-    FILE *f = fopen("/data/darkmessiah/dm_ps4.log", "a");
-    if (f) { fprintf(f, "%s\n", msg ? msg : ""); fclose(f); }
+    if (!msg) return;
+    if (g_ps4_log_fd < 0) {
+        mkdir("/data/darkmessiah", 0777);
+        g_ps4_log_fd = open("/data/darkmessiah/dm_ps4.log", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    }
+    if (g_ps4_log_fd >= 0) {
+        size_t n = strlen(msg);
+        if (n) (void)write(g_ps4_log_fd, msg, n);
+        (void)write(g_ps4_log_fd, "\n", 1);
+    }
 }
-void ps4_log_memory(const char *tag) { (void)tag; }
+void ps4_log_memory(const char *tag) {
+    size_t flexible = 0, largest = 0;
+    off_t offset = 0;
+    int fr = sceKernelAvailableFlexibleMemorySize((size_t)&flexible);
+    int dr = sceKernelAvailableDirectMemorySize(0, (off_t)sceKernelGetDirectMemorySize(),
+                                                16384, (off_t)&offset, (size_t)&largest);
+    char line[160];
+    snprintf(line, sizeof line, "[memory-pools] event=%s flex_rc=%d flex=%zu direct_rc=%d direct=%zu",
+             tag ? tag : "?", fr, flexible, dr, largest);
+    ps4_trace(line);
+}
 volatile const char *g_ps4_wd_phase = "boot";
 volatile uint64_t g_ps4_wd_frame = 0;
 volatile uint32_t g_ps4_draw_stage = 0;
@@ -34,7 +54,25 @@ void sc2_gap_com_enter(void) {}
 void sc2_gap_com_leave(void) {}
 void sc2_audio_bilan(void) {}
 void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) { (void)r; (void)g; (void)b; }
-#define RECOMP_ARENA_SIZE (0x60000000u) /* 1.5 GB flat 32-bit arena on PS4 */
+static void ps4_crash_sig(int sig) {
+    void **fp = (void **)__builtin_frame_address(0);
+    uintptr_t bt[6] = { 0 };
+    for (int i = 0; i < 6 && fp && ((uintptr_t)fp & 7u) == 0 && (uintptr_t)fp > 0x10000u; ++i) {
+        bt[i] = (uintptr_t)fp[1];
+        void **next = (void **)fp[0];
+        if (next <= fp || (uintptr_t)next - (uintptr_t)fp > 0x100000u) break;
+        fp = next;
+    }
+    char m[256];
+    snprintf(m, sizeof(m), "[CRASH] sig=%d phase=%s draw=%u frame=%llu ref=%p bt=%lx,%lx,%lx,%lx,%lx,%lx",
+             sig, g_ps4_wd_phase ? g_ps4_wd_phase : "?", (unsigned)g_ps4_draw_stage, (unsigned long long)g_ps4_wd_frame,
+             (void *)&ps4_crash_sig,
+             (unsigned long)bt[0], (unsigned long)bt[1], (unsigned long)bt[2],
+             (unsigned long)bt[3], (unsigned long)bt[4], (unsigned long)bt[5]);
+    ps4_trace(m);
+    _exit(128 + sig);
+}
+#define RECOMP_ARENA_SIZE (0x78000000u) /* 1920 MB WB_ONION DirectMemory on PS4 (leaves ~2.9 GB for GPU!) */
 #else
 #define RECOMP_ARENA_SIZE (0x7F000000u) /* ~2 GB flat 32-bit arena on Linux */
 #endif
@@ -46,7 +84,17 @@ int main(int argc, char **argv) {
 
 #ifdef __PS4__
     const char *root_dir = "/data/darkmessiah";
+    mkdir("/data/darkmessiah", 0777);
+    unlink("/data/darkmessiah/dm_ps4.log");
+    freopen("/data/darkmessiah/dm_ps4.log", "a", stderr);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    signal(SIGSEGV, ps4_crash_sig);
+    signal(SIGBUS, ps4_crash_sig);
+    signal(SIGILL, ps4_crash_sig);
+    signal(SIGABRT, ps4_crash_sig);
+    setenv("SC2_VK_ANNEAU_MO", "32", 0);
     ps4_trace("[dm-ps4] Dark Messiah PS4 booting...");
+    ps4_log_memory("boot");
 #else
     const char *root_dir = "data/Dark Messiah Might and Magic Single Player";
 #endif
@@ -71,9 +119,10 @@ int main(int argc, char **argv) {
     recomp_set_game_root(root_dir);
 #ifdef __PS4__
     if (!getenv("SC2_SPIRV_PACK")) {
-        if (access("/data/darkmessiah/dm-spirv.pak", R_OK) == 0)
+        struct stat st;
+        if (stat("/data/darkmessiah/dm-spirv.pak", &st) == 0)
             setenv("SC2_SPIRV_PACK", "/data/darkmessiah/dm-spirv.pak", 0);
-        else if (access("/app0/data/dm-spirv.pak", R_OK) == 0)
+        else
             setenv("SC2_SPIRV_PACK", "/app0/data/dm-spirv.pak", 0);
     }
 #else
@@ -91,12 +140,37 @@ int main(int argc, char **argv) {
     RecompCpu cpu;
     memset(&cpu, 0, sizeof(cpu));
     cpu.mem_size = RECOMP_ARENA_SIZE;
+#ifdef __PS4__
+    ps4_trace("[dm-ps4] allocating guest arena via DirectMemory (WB_ONION)");
+    off_t dm_off = 0;
+    void *dm_base = NULL;
+    static const size_t k_arena_try[] = { 0x78000000u, 0x68000000u, 0x50000000u };
+    for (size_t ti = 0; ti < 3; ++ti) {
+        size_t want = k_arena_try[ti];
+        if (sceKernelAllocateDirectMemory(0, (off_t)sceKernelGetDirectMemorySize(), want, 0x200000u, ORBIS_KERNEL_WB_ONION, &dm_off) == 0 &&
+            sceKernelMapDirectMemory(&dm_base, want, 0x3, 0, dm_off, 0x200000u) == 0 && dm_base) {
+            memset(dm_base, 0, want);
+            cpu.mem = (uint8_t *)dm_base;
+            cpu.mem_size = (uint32_t)want;
+            char amsg[96];
+            snprintf(amsg, sizeof(amsg), "[dm-ps4] arena OK: %u MB WB_ONION", (unsigned)(want >> 20));
+            ps4_trace(amsg);
+            break;
+        }
+    }
+    if (!cpu.mem) {
+        ps4_trace("[dm-ps4] DirectMemory arena failed!");
+        hal_shutdown();
+        return 1;
+    }
+#else
     cpu.mem = (uint8_t *)calloc(1, cpu.mem_size);
     if (!cpu.mem) {
         fprintf(stderr, "[dm] Failed to allocate %u-byte guest arena\n", cpu.mem_size);
         hal_shutdown();
         return 1;
     }
+#endif
     g_recomp_mem = cpu.mem;
     g_recomp_mem_size = cpu.mem_size;
     {
@@ -119,6 +193,9 @@ int main(int argc, char **argv) {
     mem_w32(&cpu, cpu.fs_teb + 0x24u, 0x1001u); /* TID */
 
     /* 1. Load all mapped Dark Messiah DLLs at their deterministic relocated bases */
+#ifdef __PS4__
+    ps4_trace("[dm-ps4] loading mapped DLLs...");
+#endif
     for (uint32_t i = 0; i < DM_DLL_MAP_COUNT; ++i) {
         char full_path[1024];
         const char *load_path = g_dm_dll_map[i].override_path;
@@ -126,7 +203,8 @@ int main(int argc, char **argv) {
         if (load_path) {
             const char *bn = strrchr(load_path, '/');
             snprintf(full_path, sizeof(full_path), "%s/reconstructed/%s", root_dir, bn ? bn + 1 : load_path);
-            if (access(full_path, R_OK) != 0) {
+            struct stat st;
+            if (stat(full_path, &st) != 0) {
                 snprintf(full_path, sizeof(full_path), "%s/bin/%s", root_dir, bn ? bn + 1 : load_path);
             }
             load_path = full_path;
@@ -142,14 +220,22 @@ int main(int argc, char **argv) {
 #endif
         uint32_t entry = 0;
         if (recomp_load_pe_named(&cpu, load_path, g_dm_dll_map[i].name, g_dm_dll_map[i].base, &entry) != 0) {
+#ifdef __PS4__
+            char em[256]; snprintf(em, sizeof(em), "[dm-ps4] FAILED to load %s", load_path); ps4_trace(em);
+#endif
             fprintf(stderr, "[dm] Failed to load %s\n", load_path);
+#ifndef __PS4__
             free(cpu.mem);
+#endif
             hal_shutdown();
             return 1;
         }
     }
 
     /* 2. Rebind cross-DLL IAT slots now that all exports are registered */
+#ifdef __PS4__
+    ps4_trace("[dm-ps4] all DLLs loaded, rebinding imports...");
+#endif
     recomp_rebind_all_imports(&cpu);
 
     /* Pre-bind unicode.dll's unicows.lib manual-PE-lookup thunks to our USER32 W-trampolines */
@@ -173,10 +259,16 @@ int main(int argc, char **argv) {
     }
 
     /* 3. Attach core base DLLs in dependency order: tier0 -> vstdlib -> launcher */
+#ifdef __PS4__
+    ps4_trace("[dm-ps4] attaching core DLLs...");
+#endif
     const char *boot_dlls[] = { "tier0.dll", "vstdlib.dll", "launcher.dll" };
     for (size_t i = 0; i < sizeof(boot_dlls) / sizeof(boot_dlls[0]); ++i) {
         uint32_t base = recomp_find_module_base(boot_dlls[i]);
         if (base) {
+#ifdef __PS4__
+            ps4_trace(boot_dlls[i]);
+#endif
             recomp_ensure_module_attached(&cpu, base);
             if (cpu.halted) {
                 fprintf(stderr, "[dm] Halted during DllMain(%s), exit_code=%u\n",
@@ -189,6 +281,9 @@ int main(int argc, char **argv) {
     }
 
     /* 4. Invoke bin/launcher.dll!LauncherMain(hInstance, hPrevInstance, lpCmdLine, nCmdShow) */
+#ifdef __PS4__
+    ps4_trace("[dm-ps4] entering LauncherMain...");
+#endif
     uint32_t launcher_base = recomp_find_module_base("launcher.dll");
     uint32_t launcher_main = recomp_find_module_export("launcher.dll", "LauncherMain");
     if (!launcher_main) {
