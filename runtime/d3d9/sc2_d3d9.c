@@ -2128,6 +2128,12 @@ static uint32_t v_GetIndices(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (
 static uint32_t v_CreateQuery(CPU *c, uint32_t s, const uint32_t *a)
 {
     (void)c; (void)s;
+    /* D3DQUERYTYPE_OCCLUSION (9): returning 0 pixels makes Source Engine cull 3D geometry
+     * and zero out HDR auto-exposure; report D3DERR_NOTAVAILABLE so Source uses direct rendering. */
+    if (A(0) == 9u) {
+        if (A(1)) wr32(A(1), 0);
+        return 0x8876086Au; /* D3DERR_NOTAVAILABLE */
+    }
     if (!A(1)) return 0;                      /* ppQuery NULL : test de support → D3D_OK */
     uint32_t q = obj_new(&K_QUERY, 0); wr32(q + O_FMT, A(0)); wr32(A(1), q); return 0;
 }
