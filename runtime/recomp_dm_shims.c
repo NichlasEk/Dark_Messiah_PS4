@@ -481,6 +481,42 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         stdcall_ret(cpu, is_priv ? 4 : 3, arg32(cpu, 2));
         return 1;
     }
+    if (strcmp(name, "GlobalAlloc") == 0 || strcmp(name, "LocalAlloc") == 0) {
+        uint32_t flags = arg32(cpu, 0), sz = arg32(cpu, 1);
+        uint32_t p = recomp_heap_alloc(cpu, sz ? sz : 16u, (flags & 0x40u) ? 1 : 0);
+        stdcall_ret(cpu, 2, p);
+        return 1;
+    }
+    if (strcmp(name, "GlobalFree") == 0 || strcmp(name, "LocalFree") == 0) {
+        uint32_t p = arg32(cpu, 0);
+        if (p) recomp_heap_free(cpu, p);
+        stdcall_ret(cpu, 1, 0u); /* NULL = success */
+        return 1;
+    }
+    if (strcmp(name, "GlobalLock") == 0 || strcmp(name, "LocalLock") == 0) {
+        stdcall_ret(cpu, 1, arg32(cpu, 0));
+        return 1;
+    }
+    if (strcmp(name, "GlobalUnlock") == 0 || strcmp(name, "LocalUnlock") == 0) {
+        stdcall_ret(cpu, 1, 0u);
+        return 1;
+    }
+    if (strcmp(name, "GlobalSize") == 0 || strcmp(name, "LocalSize") == 0) {
+        stdcall_ret(cpu, 1, recomp_heap_size(cpu, arg32(cpu, 0)));
+        return 1;
+    }
+    if (strcmp(name, "GlobalReAlloc") == 0 || strcmp(name, "LocalReAlloc") == 0) {
+        uint32_t oldp = arg32(cpu, 0), nsz = arg32(cpu, 1), flags = arg32(cpu, 2);
+        uint32_t np = recomp_heap_alloc(cpu, nsz ? nsz : 16u, (flags & 0x40u) ? 1 : 0);
+        if (oldp && np) {
+            uint32_t osz = recomp_heap_size(cpu, oldp);
+            uint32_t cp = (osz < nsz) ? osz : nsz;
+            if (cp) memcpy(cpu->mem + np, cpu->mem + oldp, cp);
+            recomp_heap_free(cpu, oldp);
+        }
+        stdcall_ret(cpu, 3, np);
+        return 1;
+    }
     if (strcmp(name, "MsgWaitForMultipleObjects") == 0 || strcmp(name, "MsgWaitForMultipleObjectsEx") == 0) {
         uint32_t ncount = arg32(cpu, 0);
         stdcall_ret(cpu, 5, ncount); /* WAIT_OBJECT_0 + nCount -> window message ready */
@@ -715,6 +751,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         {
             extern int recomp_dm_steam_c_export(RecompCpu *cpu, const char *name);
             if (recomp_dm_steam_c_export(cpu, name)) return 1;
+        }
+        if (strcmp(name, "SteamAPI_RunCallbacks") == 0) {
+            cdecl_ret(cpu, 0u);
+            return 1;
         }
         fprintf(stderr, "[steam-shim] %s!%s(arg0=0x%08x, arg1=0x%08x)\n",
                 dll, name, arg32(cpu, 0), arg32(cpu, 1));
