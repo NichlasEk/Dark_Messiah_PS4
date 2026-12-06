@@ -3565,7 +3565,7 @@ static int vk_tex(uint32_t f, fmt_tex *o)
     case 0x31545844u: o->vf = VK_FORMAT_R8G8B8A8_UNORM; o->conv = CONV_BC1; return 0;
     case 0x32545844u: case 0x33545844u: o->vf = VK_FORMAT_R8G8B8A8_UNORM; o->conv = CONV_BC2; return 0;
     case 0x34545844u: case 0x35545844u: o->vf = VK_FORMAT_R8G8B8A8_UNORM; o->conv = CONV_BC3; return 0;
-    case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 30: case 33: case 50: case 51:
+    case 20: case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 30: case 33: case 36: case 50: case 51: case 63: case 113:
         o->vf = VK_FORMAT_R8G8B8A8_UNORM; o->conv = CONV_PIXELS; return 0;
     default: o->vf = VK_FORMAT_UNDEFINED; return -1;
     }
@@ -3690,6 +3690,26 @@ static int pixels_rgba(uint32_t f, const uint8_t *s, size_t n, uint8_t *o)
         case 28: o[0] = o[1] = o[2] = 0; o[3] = s[i]; break;
         case 50: o[0] = o[1] = o[2] = s[i]; o[3] = 255; break;
         case 51: o[0] = o[1] = o[2] = s[2 * i]; o[3] = s[2 * i + 1]; break;
+        case 36: /* D3DFMT_A16B16G16R16 (UNORM16 RGBA -> UNORM8 RGBA, Source Engine lightmaps!) */
+            o[0] = s[8 * i + 1]; o[1] = s[8 * i + 3]; o[2] = s[8 * i + 5]; o[3] = s[8 * i + 7]; break;
+        case 63: /* D3DFMT_Q8W8V8U8 (SNORM8 -> UNORM8) */
+            o[0] = (uint8_t)((int)(int8_t)s[4 * i + 0] + 128);
+            o[1] = (uint8_t)((int)(int8_t)s[4 * i + 1] + 128);
+            o[2] = (uint8_t)((int)(int8_t)s[4 * i + 2] + 128);
+            o[3] = (uint8_t)((int)(int8_t)s[4 * i + 3] + 128); break;
+        case 113: /* D3DFMT_A16B16G16R16F (FP16 RGBA -> UNORM8 RGBA, cubemaps) */
+            for (int c = 0; c < 4; c++) {
+                uint16_t h = (uint16_t)(s[8 * i + 2 * c] | (s[8 * i + 2 * c + 1] << 8));
+                int sign = h >> 15, exp = (h >> 10) & 31, mant = h & 1023;
+                float fv = 0.0f;
+                if (!sign && exp > 0 && exp < 31) {
+                    uint32_t bits = (uint32_t)((exp + 112) << 23) | ((uint32_t)mant << 13);
+                    memcpy(&fv, &bits, 4);
+                } else if (!sign && exp == 31) fv = 1.0f;
+                int iv = (int)(fv * 255.0f + 0.5f);
+                o[c] = (uint8_t)(iv < 0 ? 0 : iv > 255 ? 255 : iv);
+            }
+            break;
         default: return -1;
         }
     }
