@@ -1,1 +1,22 @@
+# Game data & copyrighted binaries (Zero-Copyright Policy)
 data/
+extracted/
+generated/
+*.exe
+*.dll
+*.vpk
+*.bik
+*.iso
+*.bin
+*.pkg
+*.o
+*.a
+*.so
+
+# Build outputs
+build/
+build-*/
+vk-pipelines.bin
+__pycache__/
+*.pyc
+.DS_Store
