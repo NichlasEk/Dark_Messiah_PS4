@@ -54,18 +54,19 @@ int sc2_ps4_profile_guest = 0;
 void sc2_gap_com_enter(void) {}
 void sc2_gap_com_leave(void) {}
 void sc2_audio_bilan(void) {}
-volatile float g_ps4_gamma_exp = 0.68f; /* balanced sRGB lift without washing out blacks; adjusted live by SetGammaRamp */
+volatile float g_ps4_gamma_exp = 0.80f; /* balanced sRGB lift without washing out blacks; adjusted live by SetGammaRamp */
 void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) {
     (void)r; (void)b;
     if (!g) return;
     float mid = (float)g[128] / 65535.0f;
     if (mid < 0.05f) mid = 0.05f;
     if (mid > 0.95f) mid = 0.95f;
-    /* ramp_exp = log(mid)/log(0.5): <1 when brighter, >1 when darker */
+    /* ramp_exp = log(mid)/log(0.5): ~0.454 at default mat_monitorgamma=2.2 (<0.454 brighter, >0.454 darker).
+     * Center at 0.80f so we never double-gamma the sRGB backbuffer into overexposed white/bloom. */
     float ramp_exp = logf(mid) / -0.69314718f;
-    float exp_val = 0.68f * ramp_exp;
-    if (exp_val < 0.28f) exp_val = 0.28f;
-    if (exp_val > 1.80f) exp_val = 1.80f;
+    float exp_val = 0.80f + (ramp_exp - 0.454f);
+    if (exp_val < 0.55f) exp_val = 0.55f;
+    if (exp_val > 1.50f) exp_val = 1.50f;
     g_ps4_gamma_exp = exp_val;
 }
 static void ps4_crash_sig(int sig) {
