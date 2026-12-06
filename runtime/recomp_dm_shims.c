@@ -651,7 +651,9 @@ void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
 
     uint32_t fg = dc ? dc->text_color : 0x00FFFFFFu;
     uint32_t bg = dc ? dc->bk_color : 0x00000000u;
-    /* ETO_OPAQUE (0x0002): fill lprc with background color */
+    /* Clear background when ETO_OPAQUE (0x0002) or bk_mode == OPAQUE (2).
+     * VGUI2 CWin32Font reuses one small DIBSection across all glyphs; failing to clear
+     * the DIB in OPAQUE mode leaves every previous glyph burned behind the new one! */
     if (lprc && (opts & 2u)) {
         int32_t rl = (int32_t)mem_r32(cpu, lprc + 0u);
         int32_t rt = (int32_t)mem_r32(cpu, lprc + 4u);
@@ -663,6 +665,12 @@ void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
         if (rb > dib->height) rb = dib->height;
         for (int32_t py = rt; py < rb; ++py) {
             for (int32_t px = rl; px < rr; ++px) {
+                dm_dib_put_pixel(cpu, dib, px, py, bg, 0);
+            }
+        }
+    } else if ((!dc || dc->bk_mode == 2u) && dib->width <= 256 && dib->height <= 256) {
+        for (int32_t py = 0; py < dib->height; ++py) {
+            for (int32_t px = 0; px < dib->width; ++px) {
                 dm_dib_put_pixel(cpu, dib, px, py, bg, 0);
             }
         }
