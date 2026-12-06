@@ -632,6 +632,9 @@ void recomp_write_system_info(RecompCpu *cpu, uint32_t p, uint32_t mask) {
     mem_w32(cpu, p + 28, 65536u);
 }
 
+uint32_t recomp_sc_tls_get(uint32_t idx) { return (idx < 64) ? g_tls_slots[idx] : 0u; }
+uint32_t recomp_sc_tls_set(uint32_t idx, uint32_t val) { if (idx < 64) { g_tls_slots[idx] = val; return 1u; } return 0u; }
+
 int recomp_win32_sc_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     /* ======================================================================
      * CRTDLL.dll (cdecl!)

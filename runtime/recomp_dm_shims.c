@@ -342,6 +342,9 @@ RecompFn recomp_resolve_import_handler(const char *dll, const char *name) {
     return NULL;
 }
 
+uint32_t recomp_dm_fls_get(uint32_t idx) { return (idx < MAX_FLS_SLOTS) ? g_fls_vals[idx] : 0u; }
+uint32_t recomp_dm_fls_set(uint32_t idx, uint32_t val) { if (idx < MAX_FLS_SLOTS) { g_fls_vals[idx] = val; return 1u; } return 0u; }
+
 int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     /* FLS (Fiber Local Storage) */
     if (strcmp(name, "FlsAlloc") == 0) {
