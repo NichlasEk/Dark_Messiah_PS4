@@ -43,6 +43,9 @@ int main(int argc, char **argv) {
         }
     }
     recomp_set_game_root(root_dir);
+    if (!getenv("SC2_SPIRV_PACK") && access("data/dm-spirv.pak", R_OK) == 0) {
+        setenv("SC2_SPIRV_PACK", "data/dm-spirv.pak", 0);
+    }
 
     if (hal_init(1280, 720, "Dark Messiah of Might and Magic (Static Recomp - Wayland)",
                  headless, screenshot, max_frames) != 0) {
