@@ -481,6 +481,14 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         stdcall_ret(cpu, is_priv ? 4 : 3, arg32(cpu, 2));
         return 1;
     }
+    if (strcmp(name, "GetProcessTimes") == 0 || strcmp(name, "GetThreadTimes") == 0) {
+        for (int i = 1; i <= 4; ++i) {
+            uint32_t ft = arg32(cpu, i);
+            if (ft) { mem_w32(cpu, ft, 0u); mem_w32(cpu, ft + 4u, 0u); }
+        }
+        stdcall_ret(cpu, 5, 1u);
+        return 1;
+    }
     if (strcmp(name, "GlobalAlloc") == 0 || strcmp(name, "LocalAlloc") == 0) {
         uint32_t flags = arg32(cpu, 0), sz = arg32(cpu, 1);
         uint32_t p = recomp_heap_alloc(cpu, sz ? sz : 16u, (flags & 0x40u) ? 1 : 0);
@@ -751,6 +759,12 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         {
             extern int recomp_dm_steam_c_export(RecompCpu *cpu, const char *name);
             if (recomp_dm_steam_c_export(cpu, name)) return 1;
+        }
+        if (strcmp(name, "SteamGetUser") == 0) {
+            uint32_t dst = arg32(cpu, 0), sz = arg32(cpu, 1);
+            if (dst && sz > 7) memcpy(cpu->mem + dst, "Sareth", 7);
+            cdecl_ret(cpu, 1u);
+            return 1;
         }
         if (strcmp(name, "SteamAPI_RunCallbacks") == 0) {
             cdecl_ret(cpu, 0u);
