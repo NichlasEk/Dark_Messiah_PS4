@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <pthread.h>
+#include <sys/time.h>
 
 /* --------------------------------------------------------------------------
  * Multi-DLL PE32 loader & runtime for Dark Messiah (Static Recompilation)
@@ -521,9 +522,25 @@ void recomp_dump_call_ring(void) {
     fprintf(stderr, "\n");
 }
 
+static void recomp_wayland_keepalive(void) {
+    static pthread_t s_main_tid;
+    static int s_tid_init = 0;
+    static uint64_t s_last_us = 0;
+    if (!s_tid_init) { s_main_tid = pthread_self(); s_tid_init = 1; }
+    if (!pthread_equal(pthread_self(), s_main_tid)) return;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    uint64_t now_us = (uint64_t)tv.tv_sec * 1000000ULL + (uint64_t)tv.tv_usec;
+    if (now_us - s_last_us < 100000ULL) return; /* 100 ms */
+    s_last_us = now_us;
+    extern int hal_poll_input(void *state);
+    hal_poll_input(NULL);
+}
+
 void recomp_call(RecompCpu *cpu, uint32_t addr) {
     if (cpu->halted) return;
     cpu->call_count++;
+    if ((cpu->call_count & 0x3FFFFu) == 0u) recomp_wayland_keepalive();
 
     if (addr == RECOMP_RETURN_SENTINEL) return;
 
