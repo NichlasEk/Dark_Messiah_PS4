@@ -1376,15 +1376,94 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     }
     if (strcmp(name, "CoInitialize") == 0) { stdcall_ret(cpu, 1, 0); return; }
     if (strcmp(name, "CoUninitialize") == 0) { stdcall_ret(cpu, 0, 0); return; }
+    /* Persistent lightweight Win32 Registry store (saves Video/Gamma/FirstRun settings to mm/cfg/dm_registry.ini) */
     if (strcmp(name, "RegOpenKeyExA") == 0) {
         uint32_t pout = arg32(cpu, 4);
         if (pout) mem_w32(cpu, pout, 0x50000001u);
         stdcall_ret(cpu, 5, 0);
         return;
     }
-    if (strcmp(name, "RegQueryValueExA") == 0) {
-        uint32_t pname = arg32(cpu, 1), ptype = arg32(cpu, 3), pdata = arg32(cpu, 4), psize = arg32(cpu, 5);
+    if (strcmp(name, "RegCreateKeyExA") == 0) {
+        uint32_t pout = arg32(cpu, 7), pdisp = arg32(cpu, 8);
+        if (pout) mem_w32(cpu, pout, 0x50000001u);
+        if (pdisp) mem_w32(cpu, pdisp, 1u);
+        stdcall_ret(cpu, 9, 0);
+        return;
+    }
+    if (strcmp(name, "RegSetValueExA") == 0 || strcmp(name, "RegQueryValueExA") == 0) {
+        typedef struct { char name[96]; uint32_t type; uint32_t dval; char sval[256]; } DmRegEnt;
+        static DmRegEnt s_reg[128];
+        static int s_reg_n = 0, s_reg_loaded = 0;
+        static char s_reg_path[1024];
+        if (!s_reg_loaded) {
+            s_reg_loaded = 1;
+            recomp_resolve_game_path("mm/cfg/dm_registry.ini", s_reg_path, sizeof(s_reg_path), 1);
+            FILE *f = fopen(s_reg_path, "r");
+            if (f) {
+                char line[512];
+                while (fgets(line, sizeof(line), f) && s_reg_n < 128) {
+                    char *nl = strpbrk(line, "\r\n"); if (nl) *nl = '\0';
+                    char *eq = strchr(line, '='); if (!eq) continue;
+                    *eq = '\0';
+                    const char *k = line, *v = eq + 1;
+                    DmRegEnt *e = &s_reg[s_reg_n++];
+                    snprintf(e->name, sizeof(e->name), "%s", k);
+                    if (strncmp(v, "D:", 2) == 0) { e->type = 4u; e->dval = (uint32_t)strtoul(v + 2, NULL, 10); e->sval[0] = '\0'; }
+                    else if (strncmp(v, "S:", 2) == 0) { e->type = 1u; e->dval = 0; snprintf(e->sval, sizeof(e->sval), "%s", v + 2); }
+                    else { e->type = 1u; e->dval = 0; snprintf(e->sval, sizeof(e->sval), "%s", v); }
+                }
+                fclose(f);
+            }
+        }
+        uint32_t pname = arg32(cpu, 1);
         const char *vname = (pname && pname < cpu->mem_size) ? (const char *)(cpu->mem + pname) : "";
+        if (strcmp(name, "RegSetValueExA") == 0) {
+            uint32_t rtype = arg32(cpu, 3), pdata = arg32(cpu, 4), cb = arg32(cpu, 5);
+            if (vname[0]) {
+                int idx = -1;
+                for (int i = 0; i < s_reg_n; ++i) if (strcasecmp(s_reg[i].name, vname) == 0) { idx = i; break; }
+                if (idx < 0 && s_reg_n < 128) idx = s_reg_n++;
+                if (idx >= 0) {
+                    snprintf(s_reg[idx].name, sizeof(s_reg[idx].name), "%s", vname);
+                    s_reg[idx].type = rtype;
+                    if (rtype == 4u && pdata && cb >= 4) {
+                        s_reg[idx].dval = mem_r32(cpu, pdata);
+                        s_reg[idx].sval[0] = '\0';
+                    } else if (pdata && cb > 0) {
+                        size_t n = cb < sizeof(s_reg[idx].sval) - 1 ? cb : sizeof(s_reg[idx].sval) - 1;
+                        memcpy(s_reg[idx].sval, cpu->mem + pdata, n);
+                        s_reg[idx].sval[n] = '\0';
+                    }
+                    FILE *f = fopen(s_reg_path, "w");
+                    if (f) {
+                        for (int i = 0; i < s_reg_n; ++i) {
+                            if (s_reg[i].type == 4u) fprintf(f, "%s=D:%u\n", s_reg[i].name, s_reg[i].dval);
+                            else                     fprintf(f, "%s=S:%s\n", s_reg[i].name, s_reg[i].sval);
+                        }
+                        fclose(f);
+                    }
+                }
+            }
+            stdcall_ret(cpu, 6, 0);
+            return;
+        }
+        /* RegQueryValueExA */
+        uint32_t ptype = arg32(cpu, 3), pdata = arg32(cpu, 4), psize = arg32(cpu, 5);
+        for (int i = 0; i < s_reg_n; ++i) {
+            if (strcasecmp(s_reg[i].name, vname) == 0) {
+                if (ptype) mem_w32(cpu, ptype, s_reg[i].type);
+                if (s_reg[i].type == 4u) {
+                    if (pdata && psize && mem_r32(cpu, psize) >= 4u) mem_w32(cpu, pdata, s_reg[i].dval);
+                    if (psize) mem_w32(cpu, psize, 4u);
+                } else {
+                    uint32_t need = (uint32_t)strlen(s_reg[i].sval) + 1u;
+                    if (pdata && psize && mem_r32(cpu, psize) >= need) memcpy(cpu->mem + pdata, s_reg[i].sval, need);
+                    if (psize) mem_w32(cpu, psize, need);
+                }
+                stdcall_ret(cpu, 6, 0);
+                return;
+            }
+        }
         const char *val = NULL;
         if (strcasecmp(vname, "InstallPath") == 0 || strcasecmp(vname, "Program") == 0) val = "C:\\DarkMessiah";
         else if (strcasecmp(vname, "StarCD") == 0) val = "D:";

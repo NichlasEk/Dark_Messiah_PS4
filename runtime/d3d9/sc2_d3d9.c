@@ -1088,8 +1088,31 @@ void sc2_d3d9_taille(uint32_t *w, uint32_t *h)
 }
 static uint32_t v_GetBackBuffer(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (void)s; return addref_out(A(3), D.backbuf); }
 static uint32_t v_GetRasterStatus(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (void)s; wr32(A(1), 0); wr32(A(1) + 4, 0); return 0; }
+static uint16_t g_gamma_ramp[3][256];
+static int g_gamma_ramp_set = 0;
+extern void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) __attribute__((weak));
+static uint32_t v_SetGammaRamp(CPU *c, uint32_t s, const uint32_t *a)
+{
+    (void)c; (void)s;
+    uint32_t p = A(2);
+    if (p) {
+        for (uint32_t k = 0; k < 3; k++)
+            for (uint32_t i = 0; i < 256; i++)
+                g_gamma_ramp[k][i] = rd16(p + 512u * k + 2u * i);
+        g_gamma_ramp_set = 1;
+        if (hal_sc2_set_gamma_ramp)
+            hal_sc2_set_gamma_ramp(g_gamma_ramp[0], g_gamma_ramp[1], g_gamma_ramp[2]);
+    }
+    return 0;
+}
 static uint32_t v_GetGammaRamp(CPU *c, uint32_t s, const uint32_t *a)
-{ (void)c; (void)s; for (uint32_t i = 0; i < 256; i++) for (uint32_t k = 0; k < 3; k++) wr16(A(1) + 512 * k + 2 * i, (uint16_t)(i * 257)); return 0; }
+{
+    (void)c; (void)s;
+    for (uint32_t i = 0; i < 256; i++)
+        for (uint32_t k = 0; k < 3; k++)
+            wr16(A(1) + 512u * k + 2u * i, g_gamma_ramp_set ? g_gamma_ramp[k][i] : (uint16_t)(i * 257u));
+    return 0;
+}
 
 static uint32_t v_CreateTexture(CPU *c, uint32_t s, const uint32_t *a)
 {
@@ -2212,7 +2235,7 @@ static com_meth M_DEV[] = { IUNK,
     { "GetNumberOfSwapChains", 0, v_GetNumberOfSwapChains, 0 }, { "Reset", 1, v_Reset, 0 },
     { "Present", 4, m_Present, 0 }, { "GetBackBuffer", 4, v_GetBackBuffer, 0 },
     { "GetRasterStatus", 2, v_GetRasterStatus, 0 }, { "SetDialogBoxMode", 1, m_ok, 0 },
-    { "SetGammaRamp", 3, m_ok, 0 }, { "GetGammaRamp", 2, v_GetGammaRamp, 0 },
+    { "SetGammaRamp", 3, v_SetGammaRamp, 0 }, { "GetGammaRamp", 2, v_GetGammaRamp, 0 },
     { "CreateTexture", 8, v_CreateTexture, 0 }, { "CreateVolumeTexture", 9, v_CreateVolumeTexture, 0 },
     { "CreateCubeTexture", 7, v_CreateCubeTexture, 0 }, { "CreateVertexBuffer", 6, v_CreateVertexBuffer, 0 },
     { "CreateIndexBuffer", 6, v_CreateIndexBuffer, 0 }, { "CreateRenderTarget", 8, v_CreateRenderTarget, 0 },

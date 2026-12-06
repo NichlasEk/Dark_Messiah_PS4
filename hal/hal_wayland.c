@@ -435,8 +435,45 @@ void hal_sc2_get_cursor(int *x, int *y) {
     if (y) *y = g_mouse_y;
 }
 
+static uint8_t  g_gamma_lut[3][256];
+static int      g_gamma_active = 0;
+static uint8_t *g_gamma_buf = NULL;
+static size_t   g_gamma_buf_cap = 0;
+
+void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) {
+    int non_id = 0;
+    for (int i = 0; i < 256; ++i) {
+        g_gamma_lut[0][i] = (uint8_t)(r[i] >> 8);
+        g_gamma_lut[1][i] = (uint8_t)(g[i] >> 8);
+        g_gamma_lut[2][i] = (uint8_t)(b[i] >> 8);
+        if (g_gamma_lut[0][i] != (uint8_t)i || g_gamma_lut[1][i] != (uint8_t)i || g_gamma_lut[2][i] != (uint8_t)i)
+            non_id = 1;
+    }
+    g_gamma_active = non_id;
+}
+
 void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {
     if (!rgba || w <= 0 || h <= 0) return;
+    const uint8_t *src = rgba;
+    if (g_gamma_active) {
+        size_t need = (size_t)w * (size_t)h * 4u;
+        if (need > g_gamma_buf_cap) {
+            uint8_t *nb = (uint8_t *)realloc(g_gamma_buf, need);
+            if (nb) { g_gamma_buf = nb; g_gamma_buf_cap = need; }
+        }
+        if (g_gamma_buf && g_gamma_buf_cap >= need) {
+            const uint8_t *rL = g_gamma_lut[0], *gL = g_gamma_lut[1], *bL = g_gamma_lut[2];
+            size_t npix = (size_t)w * (size_t)h;
+            uint8_t *dst = g_gamma_buf;
+            for (size_t i = 0; i < npix; ++i) {
+                dst[i * 4 + 0] = rL[rgba[i * 4 + 0]];
+                dst[i * 4 + 1] = gL[rgba[i * 4 + 1]];
+                dst[i * 4 + 2] = bL[rgba[i * 4 + 2]];
+                dst[i * 4 + 3] = rgba[i * 4 + 3];
+            }
+            src = g_gamma_buf;
+        }
+    }
     g_frame_count++;
     if (g_frame_count == 1 || (g_frame_count % 60) == 0) {
         fprintf(stderr, "[hal-wayland] Present frame #%d (%dx%d)\n", g_frame_count, w, h);
@@ -446,7 +483,7 @@ void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {
         if (f) {
             fprintf(f, "P6\n%d %d\n255\n", w, h);
             for (int i = 0; i < w * h; ++i) {
-                uint8_t rgb[3] = { rgba[i * 4 + 0], rgba[i * 4 + 1], rgba[i * 4 + 2] };
+                uint8_t rgb[3] = { src[i * 4 + 0], src[i * 4 + 1], src[i * 4 + 2] };
                 fwrite(rgb, 1, 3, f);
             }
             fclose(f);
@@ -460,7 +497,7 @@ void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {
             g_tex_w = w; g_tex_h = h;
         }
         if (g_tex) {
-            SDL_UpdateTexture(g_tex, NULL, rgba, w * 4);
+            SDL_UpdateTexture(g_tex, NULL, src, w * 4);
             SDL_RenderClear(g_ren);
             SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
             SDL_RenderPresent(g_ren);

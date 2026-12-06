@@ -1373,7 +1373,7 @@ extern void recomp_files_unlock(void);
         sc_stdcall_ret(cpu, 9, 0);
         return 1;
     }
-    if (strcmp(name, "RegSetValueExA") == 0) { sc_stdcall_ret(cpu, 6, 0); return 1; }
+    /* RegSetValueExA handled persistently in recomp_win32.c */
     if (strcmp(name, "RegDeleteValueA") == 0) { sc_stdcall_ret(cpu, 2, 0); return 1; }
     if (strcmp(name, "RegFlushKey") == 0) { sc_stdcall_ret(cpu, 1, 0); return 1; }
     if (strcmp(name, "GetUserNameA") == 0) {
