@@ -34,7 +34,7 @@ static void steam_pump_wayland_keepalive(void) {
 }
 
 #define DM_STEAM_VTABLE_BASE_IDX  0x4000u
-#define DM_STEAM_VTABLE_SLOTS     96u
+#define DM_STEAM_VTABLE_SLOTS     256u
 
 static pthread_mutex_t g_steam_mtx = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_steam_obj_va = 0;
@@ -837,6 +837,9 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
     case 86: /* EnumerateAppDependency(uAppId, uIndex, pDep, TSteamError*) */
         write_steam_error(cpu, s_arg32(cpu, 3), 0);
         s_thiscall_ret(cpu, 4, 0u);
+        break;
+    case 122: /* SetMiniDumpComment / Log(const char *cszComment) */
+        s_thiscall_ret(cpu, 1, 1u);
         break;
     default:
         fprintf(stderr, "[steam-vpk] UNHANDLED ISteamInterface slot %u (+0x%03x)\n", slot, slot * 4u);

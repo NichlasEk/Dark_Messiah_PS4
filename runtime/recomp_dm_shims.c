@@ -853,7 +853,7 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
             mem_w32(cpu, lpgm + 0u, 8u);   /* gmBlackBoxX (4-byte aligned stride) */
             mem_w32(cpu, lpgm + 4u, 8u);   /* gmBlackBoxY */
             mem_w32(cpu, lpgm + 8u, 0u);   /* gmptGlyphOrigin.x */
-            mem_w32(cpu, lpgm + 12u, 0u);  /* gmptGlyphOrigin.y (never negative!) */
+            mem_w32(cpu, lpgm + 12u, 8u);  /* gmptGlyphOrigin.y (centered in tmAscent=13, tmHeight=16) */
             mem_w16(cpu, lpgm + 16u, 8u);  /* gmCellIncX */
             mem_w16(cpu, lpgm + 18u, 0u);  /* gmCellIncY */
         }
