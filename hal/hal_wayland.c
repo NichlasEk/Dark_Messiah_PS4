@@ -272,10 +272,12 @@ static void pump_sdl_events(void) {
                 switch (ev.cbutton.button) {
                     case SDL_CONTROLLER_BUTTON_A: /* Cross: Left click / Confirm */
                         g_mouse_btn[0] = dn ? 0x80u : 0x00u;
+                        g_vk_state[0x01] = dn ? 1 : 0;
                         recomp_post_win32_msg(0, dn ? 0x0201u : 0x0202u, dn ? 1u : 0u, lp);
                         break;
                     case SDL_CONTROLLER_BUTTON_B: /* Circle: Right click / Block */
                         g_mouse_btn[1] = dn ? 0x80u : 0x00u;
+                        g_vk_state[0x02] = dn ? 1 : 0;
                         recomp_post_win32_msg(0, dn ? 0x0204u : 0x0205u, dn ? 2u : 0u, lp);
                         break;
                     case SDL_CONTROLLER_BUTTON_X: push_win32_key('E', dn); break;       /* Use */
@@ -322,12 +324,15 @@ static void pump_sdl_events(void) {
                 uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     g_mouse_btn[0] = v;
+                    g_vk_state[0x01] = dn ? 1 : 0; /* VK_LBUTTON */
                     recomp_post_win32_msg(0, dn ? 0x0201u : 0x0202u, dn ? 1u : 0u, lp);
                 } else if (ev.button.button == SDL_BUTTON_RIGHT) {
                     g_mouse_btn[1] = v;
+                    g_vk_state[0x02] = dn ? 1 : 0; /* VK_RBUTTON */
                     recomp_post_win32_msg(0, dn ? 0x0204u : 0x0205u, dn ? 2u : 0u, lp);
                 } else if (ev.button.button == SDL_BUTTON_MIDDLE) {
                     g_mouse_btn[2] = v;
+                    g_vk_state[0x04] = dn ? 1 : 0; /* VK_MBUTTON */
                     recomp_post_win32_msg(0, dn ? 0x0207u : 0x0208u, dn ? 16u : 0u, lp);
                 }
                 break;

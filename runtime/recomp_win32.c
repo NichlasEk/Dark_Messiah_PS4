@@ -1297,8 +1297,13 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         strcmp(name, "RegisterClassExA") == 0 || strcmp(name, "RegisterClassExW") == 0) {
         uint32_t wc = arg32(cpu, 0);
         int is_ex = (strstr(name, "Ex") != NULL);
-        if (wc) g_wndproc_va = mem_r32(cpu, wc + (is_ex ? 8u : 4u));
-        fprintf(stderr, "[win32] %s(wndproc=0x%08x)\n", name, g_wndproc_va);
+        uint32_t wp = wc ? mem_r32(cpu, wc + (is_ex ? 8u : 4u)) : 0u;
+        /* Keep engine.dll's main game WndProc (RegisterClassW) instead of letting
+         * shaderapidx9.dll's dummy "shaderdx8" RegisterClassA overwrite it! */
+        if (wp && (name[strlen(name) - 1] == 'W' || g_wndproc_va == 0u)) {
+            g_wndproc_va = wp;
+        }
+        fprintf(stderr, "[win32] %s(wndproc=0x%08x, active_game_wndproc=0x%08x)\n", name, wp, g_wndproc_va);
         stdcall_ret(cpu, 1, 1);
         return;
     }
@@ -1354,7 +1359,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         stdcall_ret(cpu, 3, 1);
         return;
     }
-    if (strcmp(name, "PeekMessageA") == 0) {
+    if (strcmp(name, "PeekMessageA") == 0 || strcmp(name, "PeekMessageW") == 0) {
         uint32_t pmsg = arg32(cpu, 0);
         uint32_t wremove = arg32(cpu, 4);
         uint32_t vk = 0; int dn = 0;
@@ -1417,7 +1422,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     }
     if (strcmp(name, "TranslateMessage") == 0) { stdcall_ret(cpu, 1, 1); return; }
     if (strcmp(name, "TranslateAcceleratorA") == 0) { stdcall_ret(cpu, 3, 0); return; }
-    if (strcmp(name, "DispatchMessageA") == 0) {
+    if (strcmp(name, "DispatchMessageA") == 0 || strcmp(name, "DispatchMessageW") == 0) {
         uint32_t pmsg = arg32(cpu, 0);
         if (pmsg && g_wndproc_va) {
             uint32_t hwnd = mem_r32(cpu, pmsg + 0);
