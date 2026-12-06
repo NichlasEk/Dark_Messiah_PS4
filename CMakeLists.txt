@@ -17,11 +17,11 @@ target_include_directories(dm_lifted PRIVATE
 )
 
 if(CMAKE_CROSSCOMPILING)
-    option(DM_LIFTED_O2 "Compile lifted x86 chunks with -O2 -fno-strict-aliasing" OFF)
+    option(DM_LIFTED_O2 "Compile lifted x86 chunks with -O2 -fno-strict-aliasing -march=btver2" ON)
     if(DM_LIFTED_O2)
-        target_compile_options(dm_lifted PRIVATE -O2 -fno-strict-aliasing -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
+        target_compile_options(dm_lifted PRIVATE -O2 -fno-strict-aliasing -march=btver2 -DSC2_PS4_NONVOLATILE_MEM -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
     else()
-        target_compile_options(dm_lifted PRIVATE -O1 -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
+        target_compile_options(dm_lifted PRIVATE -O1 -march=btver2 -DSC2_PS4_NONVOLATILE_MEM -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
     endif()
 else()
     # -O2 -fno-strict-aliasing -march=native gives 2-3x faster level loading & in-game FPS
@@ -80,7 +80,7 @@ if(CMAKE_CROSSCOMPILING)
         "${PS4_STACK}/Vulkan-Headers/include"
     )
 
-    target_compile_options(dark_messiah_recomp PRIVATE -O2 -ffunction-sections -fdata-sections -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
+    target_compile_options(dark_messiah_recomp PRIVATE -O3 -march=btver2 -DSC2_PS4_NONVOLATILE_MEM -ffunction-sections -fdata-sections -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
 
     target_link_options(dark_messiah_recomp PRIVATE
         -fuse-ld=lld

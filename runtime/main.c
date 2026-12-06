@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
     const char *root_dir = "data/Dark Messiah Might and Magic Single Player";
 #endif
     const char *screenshot = NULL;
-    const char *game_args = "-game mm -sw -w 1280 -h 720 -console";
+    const char *game_args = "-game mm -sw -w 1280 -h 720";
     int headless = 0;
     int max_frames = 0;
 

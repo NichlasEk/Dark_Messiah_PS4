@@ -466,7 +466,7 @@ static int pop_win32_msg(WinMsg *out, int remove) {
 
 static void ensure_process_strings(RecompCpu *cpu) {
     if (g_cmdline_va == 0) {
-        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 -console";
+        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720";
         g_cmdline_va = recomp_heap_alloc(cpu, (uint32_t)strlen(cmd) + 1u, 1);
         memcpy(cpu->mem + g_cmdline_va, cmd, strlen(cmd) + 1u);
     }
