@@ -1289,7 +1289,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "DeleteObject") == 0) { stdcall_ret(cpu, 1, 1); return; }
     if (strcmp(name, "GetSystemMetrics") == 0) {
         uint32_t m = arg32(cpu, 0);
-        uint32_t v = (m == 0) ? 1024u : (m == 1 ? 768u : 0u);
+        uint32_t v = (m == 0) ? 1280u : (m == 1 ? 720u : 0u);
         stdcall_ret(cpu, 1, v);
         return;
     }
@@ -1327,7 +1327,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         uint32_t rc = arg32(cpu, 1);
         if (rc) {
             mem_w32(cpu, rc + 0, 0); mem_w32(cpu, rc + 4, 0);
-            mem_w32(cpu, rc + 8, 640); mem_w32(cpu, rc + 12, 480);
+            mem_w32(cpu, rc + 8, 1280); mem_w32(cpu, rc + 12, 720);
         }
         stdcall_ret(cpu, 2, 1);
         return;

@@ -1684,9 +1684,9 @@ extern void recomp_files_unlock(void);
     if (strcmp(name, "GetDeviceCaps") == 0) {
         uint32_t idx = sc_arg32(cpu, 1);
         uint32_t v = 0;
-        if (idx == 8) v = 640;         /* HORZRES */
-        else if (idx == 10) v = 480;   /* VERTRES */
-        else if (idx == 12) v = 8;     /* BITSPIXEL */
+        if (idx == 8) v = 1280;        /* HORZRES */
+        else if (idx == 10) v = 720;   /* VERTRES */
+        else if (idx == 12) v = 32;    /* BITSPIXEL */
         else if (idx == 14) v = 1;     /* PLANES */
         else if (idx == 88 || idx == 90) v = 96; /* LOGPIXELSX/Y */
         else if (idx == 104) v = 256;  /* SIZEPALETTE */

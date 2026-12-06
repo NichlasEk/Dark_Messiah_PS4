@@ -13,8 +13,13 @@
 static SDL_Window *g_win = NULL;
 static SDL_Renderer *g_ren = NULL;
 static SDL_Texture *g_tex = NULL;
+static SDL_GameController *g_pad = NULL;
 static int g_tex_w = 0, g_tex_h = 0;
 static char g_screenshot_path[512] = "";
+static uint8_t g_pad_wasd[4] = {0}; /* W, A, S, D held by left stick */
+static uint8_t g_pad_r2 = 0, g_pad_l2 = 0;
+
+extern void recomp_post_win32_msg(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 static int g_width = 1280;
 static int g_height = 720;
 static int g_headless = 0;
@@ -189,6 +194,16 @@ int hal_init(int width, int height, const char *title, int headless, const char 
     g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
 
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (SDL_IsGameController(i)) {
+            g_pad = SDL_GameControllerOpen(i);
+            if (g_pad) {
+                fprintf(stderr, "[hal-wayland] Controller connected: %s\n", SDL_GameControllerName(g_pad));
+                break;
+            }
+        }
+    }
+
     SDL_AudioSpec want, have;
     memset(&want, 0, sizeof(want));
     want.freq = 48000;
@@ -214,6 +229,7 @@ void hal_shutdown(void) {
         SDL_CloseAudioDevice(g_audio_dev);
         g_audio_dev = 0;
     }
+    if (g_pad) { SDL_GameControllerClose(g_pad); g_pad = NULL; }
     if (g_tex) { SDL_DestroyTexture(g_tex); g_tex = NULL; }
     if (g_ren) { SDL_DestroyRenderer(g_ren); g_ren = NULL; }
     if (g_win) {
@@ -236,6 +252,48 @@ static void pump_sdl_events(void) {
             case SDL_QUIT:
                 g_quit = 1;
                 break;
+            case SDL_CONTROLLERDEVICEADDED:
+                if (!g_pad && SDL_IsGameController(ev.cdevice.which)) {
+                    g_pad = SDL_GameControllerOpen(ev.cdevice.which);
+                    if (g_pad) fprintf(stderr, "[hal-wayland] Controller connected: %s\n", SDL_GameControllerName(g_pad));
+                }
+                break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (g_pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad)) == ev.cdevice.which) {
+                    SDL_GameControllerClose(g_pad);
+                    g_pad = NULL;
+                    fprintf(stderr, "[hal-wayland] Controller disconnected\n");
+                }
+                break;
+            case SDL_CONTROLLERBUTTONDOWN:
+            case SDL_CONTROLLERBUTTONUP: {
+                int dn = (ev.type == SDL_CONTROLLERBUTTONDOWN);
+                uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+                switch (ev.cbutton.button) {
+                    case SDL_CONTROLLER_BUTTON_A: /* Cross: Left click / Confirm */
+                        g_mouse_btn[0] = dn ? 0x80u : 0x00u;
+                        recomp_post_win32_msg(0, dn ? 0x0201u : 0x0202u, dn ? 1u : 0u, lp);
+                        break;
+                    case SDL_CONTROLLER_BUTTON_B: /* Circle: Right click / Block */
+                        g_mouse_btn[1] = dn ? 0x80u : 0x00u;
+                        recomp_post_win32_msg(0, dn ? 0x0204u : 0x0205u, dn ? 2u : 0u, lp);
+                        break;
+                    case SDL_CONTROLLER_BUTTON_X: push_win32_key('E', dn); break;       /* Use */
+                    case SDL_CONTROLLER_BUTTON_Y: push_win32_key(0x20u, dn); break;     /* Space: Jump */
+                    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: push_win32_key('F', dn); break;  /* Kick */
+                    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: push_win32_key('Q', dn); break; /* Quick-switch */
+                    case SDL_CONTROLLER_BUTTON_START: push_win32_key(0x1Bu, dn); break; /* ESC: Menu */
+                    case SDL_CONTROLLER_BUTTON_BACK:  push_win32_key(0x09u, dn); break; /* Tab: Inventory */
+                    case SDL_CONTROLLER_BUTTON_LEFTSTICK:  push_win32_key(0x10u, dn); break; /* Shift: Sprint */
+                    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: push_win32_key(0x11u, dn); break; /* Ctrl: Crouch */
+                    case SDL_CONTROLLER_BUTTON_DPAD_UP:    push_win32_key(0x26u, dn); break;
+                    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  push_win32_key(0x28u, dn); break;
+                    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  push_win32_key(0x25u, dn); break;
+                    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: push_win32_key(0x27u, dn); break;
+                    default: break;
+                }
+                break;
+            }
             case SDL_KEYDOWN:
             case SDL_KEYUP: {
                 int dn = (ev.type == SDL_KEYDOWN);
@@ -243,23 +301,88 @@ static void pump_sdl_events(void) {
                 if (vk) push_win32_key(vk, dn);
                 break;
             }
-            case SDL_MOUSEMOTION:
+            case SDL_MOUSEMOTION: {
                 /* Wayland HiDPI-safe scaling using logical SDL_GetWindowSize */
                 g_mouse_x = (ev.motion.x * g_width) / lw;
                 g_mouse_y = (ev.motion.y * g_height) / lh;
+                if (g_mouse_x < 0) g_mouse_x = 0; if (g_mouse_x >= g_width) g_mouse_x = g_width - 1;
+                if (g_mouse_y < 0) g_mouse_y = 0; if (g_mouse_y >= g_height) g_mouse_y = g_height - 1;
                 g_mouse_dx += ev.motion.xrel;
                 g_mouse_dy += ev.motion.yrel;
+                uint32_t mk = (g_mouse_btn[0] ? 1u : 0u) | (g_mouse_btn[1] ? 2u : 0u) | (g_mouse_btn[2] ? 16u : 0u);
+                recomp_post_win32_msg(0, 0x0200u, mk, ((uint32_t)g_mouse_y << 16) | (uint32_t)g_mouse_x);
                 break;
+            }
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP: {
-                uint8_t v = (ev.type == SDL_MOUSEBUTTONDOWN) ? 0x80u : 0x00u;
-                if (ev.button.button == SDL_BUTTON_LEFT)   g_mouse_btn[0] = v;
-                if (ev.button.button == SDL_BUTTON_RIGHT)  g_mouse_btn[1] = v;
-                if (ev.button.button == SDL_BUTTON_MIDDLE) g_mouse_btn[2] = v;
+                int dn = (ev.type == SDL_MOUSEBUTTONDOWN);
+                uint8_t v = dn ? 0x80u : 0x00u;
+                g_mouse_x = (ev.button.x * g_width) / lw;
+                g_mouse_y = (ev.button.y * g_height) / lh;
+                uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    g_mouse_btn[0] = v;
+                    recomp_post_win32_msg(0, dn ? 0x0201u : 0x0202u, dn ? 1u : 0u, lp);
+                } else if (ev.button.button == SDL_BUTTON_RIGHT) {
+                    g_mouse_btn[1] = v;
+                    recomp_post_win32_msg(0, dn ? 0x0204u : 0x0205u, dn ? 2u : 0u, lp);
+                } else if (ev.button.button == SDL_BUTTON_MIDDLE) {
+                    g_mouse_btn[2] = v;
+                    recomp_post_win32_msg(0, dn ? 0x0207u : 0x0208u, dn ? 16u : 0u, lp);
+                }
+                break;
+            }
+            case SDL_MOUSEWHEEL: {
+                int32_t delta = ev.wheel.y * 120;
+                uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+                recomp_post_win32_msg(0, 0x020Au, ((uint32_t)(delta & 0xFFFF) << 16), lp);
                 break;
             }
             default:
                 break;
+        }
+    }
+
+    /* Poll analog sticks & triggers when a controller is connected */
+    if (g_pad) {
+        int16_t lx = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX);
+        int16_t ly = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY);
+        int16_t rx = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTX);
+        int16_t ry = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTY);
+        int16_t l2 = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+        int16_t r2 = SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+
+        uint8_t nw[4] = { (ly < -10000), (lx < -10000), (ly > 10000), (lx > 10000) };
+        static const uint32_t wasd_vk[4] = { 'W', 'A', 'S', 'D' };
+        for (int i = 0; i < 4; ++i) {
+            if (nw[i] != g_pad_wasd[i]) {
+                g_pad_wasd[i] = nw[i];
+                push_win32_key(wasd_vk[i], nw[i]);
+            }
+        }
+        if (abs(rx) > 5000 || abs(ry) > 5000) {
+            int dx = (abs(rx) > 5000) ? (rx / 2200) : 0;
+            int dy = (abs(ry) > 5000) ? (ry / 2200) : 0;
+            g_mouse_dx += dx;
+            g_mouse_dy += dy;
+            g_mouse_x += dx;
+            g_mouse_y += dy;
+            if (g_mouse_x < 0) g_mouse_x = 0; if (g_mouse_x >= g_width) g_mouse_x = g_width - 1;
+            if (g_mouse_y < 0) g_mouse_y = 0; if (g_mouse_y >= g_height) g_mouse_y = g_height - 1;
+            recomp_post_win32_msg(0, 0x0200u, 0u, ((uint32_t)g_mouse_y << 16) | (uint32_t)g_mouse_x);
+        }
+        uint8_t nr2 = (r2 > 12000) ? 1u : 0u;
+        uint8_t nl2 = (l2 > 12000) ? 1u : 0u;
+        uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
+        if (nr2 != g_pad_r2) {
+            g_pad_r2 = nr2;
+            g_mouse_btn[0] = nr2 ? 0x80u : 0x00u;
+            recomp_post_win32_msg(0, nr2 ? 0x0201u : 0x0202u, nr2 ? 1u : 0u, lp);
+        }
+        if (nl2 != g_pad_l2) {
+            g_pad_l2 = nl2;
+            g_mouse_btn[1] = nl2 ? 0x80u : 0x00u;
+            recomp_post_win32_msg(0, nl2 ? 0x0204u : 0x0205u, nl2 ? 2u : 0u, lp);
         }
     }
 }
