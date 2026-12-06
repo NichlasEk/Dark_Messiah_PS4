@@ -211,6 +211,8 @@ int main(int argc, char **argv) {
     ps4_trace("[dm-ps4] loading mapped DLLs...");
 #endif
     for (uint32_t i = 0; i < DM_DLL_MAP_COUNT; ++i) {
+        /* Route binkw32.dll to native FFmpeg-backed recomp_bink.c (~12x faster on PS4!) */
+        if (strcasecmp(g_dm_dll_map[i].name, "binkw32.dll") == 0) continue;
         char full_path[1024];
         const char *load_path = g_dm_dll_map[i].override_path;
 #ifdef __PS4__

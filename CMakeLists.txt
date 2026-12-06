@@ -36,6 +36,7 @@ set(RECOMP_RUNTIME_SOURCES
     runtime/recomp_com.c
     runtime/recomp_dm_shims.c
     runtime/recomp_dm_steam.c
+    runtime/recomp_bink.c
     runtime/d3d9/sc2_host_bridge.c
     runtime/d3d9/sc2_d3d9.c
     runtime/d3d9/sc2_d3d9v.c
@@ -75,6 +76,7 @@ if(CMAKE_CROSSCOMPILING)
         "${CMAKE_CURRENT_SOURCE_DIR}/hal"
         "${CMAKE_CURRENT_SOURCE_DIR}/generated"
         "${CMAKE_CURRENT_BINARY_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-bink/include"
         "${PS4_STACK}/Vulkan-Headers/include"
     )
 
@@ -96,6 +98,9 @@ if(CMAKE_CROSSCOMPILING)
         "${PS4_STACK}/vulkan-ps4/libvulkan_ps4.a"
         "${PS4_STACK}/opengnm/libopengnm.a"
         "${PS4_STACK}/opengnm-psbc/libpsbc.orbis.a"
+        "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-bink/lib/libavformat.a"
+        "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-bink/lib/libavcodec.a"
+        "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg-bink/lib/libavutil.a"
         SceGnmDriver
         SceVideoOut
         SceAudioOut
@@ -124,7 +129,8 @@ else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(SDL2 REQUIRED sdl2)
     pkg_check_modules(VULKAN REQUIRED vulkan)
+    pkg_check_modules(FFMPEG REQUIRED libavformat libavcodec libavutil)
 
-    target_include_directories(dark_messiah_recomp PRIVATE ${SDL2_INCLUDE_DIRS} ${VULKAN_INCLUDE_DIRS})
-    target_link_libraries(dark_messiah_recomp PRIVATE dm_lifted ${SDL2_LIBRARIES} ${VULKAN_LIBRARIES} m pthread dl)
+    target_include_directories(dark_messiah_recomp PRIVATE ${SDL2_INCLUDE_DIRS} ${VULKAN_INCLUDE_DIRS} ${FFMPEG_INCLUDE_DIRS})
+    target_link_libraries(dark_messiah_recomp PRIVATE dm_lifted ${SDL2_LIBRARIES} ${VULKAN_LIBRARIES} ${FFMPEG_LIBRARIES} m pthread dl)
 endif()

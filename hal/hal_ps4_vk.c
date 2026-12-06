@@ -225,11 +225,31 @@ static int               g_audio_running = 0;
 static int               g_audio_stop = 0;
 static const uint32_t    g_out_rate = 48000u;
 
-/* Lock-protected 48 kHz stereo PCM ring buffer for SC2 FMOD Ex output */
-#define SC2_PCM_RING_FRAMES 16384u
+/* Lock-protected 48 kHz stereo PCM ring buffer for Bink / streaming audio */
+#define SC2_PCM_RING_FRAMES 65536u
 static int16_t           g_sc2_pcm_ring[SC2_PCM_RING_FRAMES * 2u];
 static uint32_t          g_sc2_pcm_r = 0;
 static uint32_t          g_sc2_pcm_w = 0;
+
+void hal_bink_push_pcm(const int16_t *stereo_s16, uint32_t frames) {
+    if (!g_audio_running || !stereo_s16 || frames == 0u) return;
+    scePthreadMutexLock(&g_audio_mutex);
+    for (uint32_t i = 0; i < frames; ++i) {
+        if ((g_sc2_pcm_w - g_sc2_pcm_r) >= (SC2_PCM_RING_FRAMES - 1u)) break;
+        uint32_t idx = (g_sc2_pcm_w & (SC2_PCM_RING_FRAMES - 1u)) * 2u;
+        g_sc2_pcm_ring[idx + 0u] = stereo_s16[i * 2u + 0u];
+        g_sc2_pcm_ring[idx + 1u] = stereo_s16[i * 2u + 1u];
+        g_sc2_pcm_w++;
+    }
+    scePthreadMutexUnlock(&g_audio_mutex);
+}
+
+void hal_bink_flush_pcm(void) {
+    if (!g_audio_running) return;
+    scePthreadMutexLock(&g_audio_mutex);
+    g_sc2_pcm_r = g_sc2_pcm_w;
+    scePthreadMutexUnlock(&g_audio_mutex);
+}
 
 static void update_gains(HalAudioBuf *b) {
     float vl = b->vol_linear;

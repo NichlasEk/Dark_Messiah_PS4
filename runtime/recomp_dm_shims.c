@@ -736,6 +736,11 @@ uint32_t recomp_dm_fls_get(uint32_t idx) { return (idx < MAX_FLS_SLOTS) ? g_fls_
 uint32_t recomp_dm_fls_set(uint32_t idx, uint32_t val) { if (idx < MAX_FLS_SLOTS) { g_fls_vals[idx] = val; return 1u; } return 0u; }
 
 int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
+    /* Native FFmpeg-backed binkw32.dll video/audio decoder */
+    if (dll && strcasecmp(dll, "binkw32.dll") == 0) {
+        extern int recomp_bink_dispatch(RecompCpu *cpu, const char *name);
+        if (recomp_bink_dispatch(cpu, name)) return 1;
+    }
     /* FLS (Fiber Local Storage) */
     if (strcmp(name, "FlsAlloc") == 0) {
         pthread_mutex_lock(&g_fls_mtx);
