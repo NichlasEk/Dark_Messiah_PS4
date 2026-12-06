@@ -2592,36 +2592,17 @@ static int ps4_swapchain_init(void) {
         vkCreateImageView(V.dev, &vi, NULL, &P4.views[i]);
         P4.fbs[i] = ps4_get_fb(P4.rp, P4.views[i], VK_NULL_HANDLE, 1920, 1080);
     }
-    VkDescriptorSetLayoutBinding b[2] = {
-        { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
-        { 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
-    };
-    VkDescriptorSetLayoutCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 2, .pBindings = b };
+    VkDescriptorSetLayoutBinding b = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL };
+    VkDescriptorSetLayoutCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b };
     if ((r = vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &P4.dsl))) { LOG("[PS4-SC] dsl failed (%d)", (int)r); return 0; }
     VkPipelineLayoutCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &P4.dsl };
     if ((r = vkCreatePipelineLayout(V.dev, &pci, NULL, &P4.pl))) { LOG("[PS4-SC] pl failed (%d)", (int)r); return 0; }
-    VkDescriptorPoolSize psz[2] = {
-        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 },
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 },
-    };
-    VkDescriptorPoolCreateInfo dpci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4, .poolSizeCount = 2, .pPoolSizes = psz };
+    VkDescriptorPoolSize psz = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 };
+    VkDescriptorPoolCreateInfo dpci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4, .poolSizeCount = 1, .pPoolSizes = &psz };
     if ((r = vkCreateDescriptorPool(V.dev, &dpci, NULL, &P4.dp))) { LOG("[PS4-SC] dp failed (%d)", (int)r); return 0; }
     VkDescriptorSetLayout dsls[4] = { P4.dsl, P4.dsl, P4.dsl, P4.dsl };
     VkDescriptorSetAllocateInfo dsai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = P4.dp, .descriptorSetCount = 4, .pSetLayouts = dsls };
     if ((r = vkAllocateDescriptorSets(V.dev, &dsai, P4.ds))) { LOG("[PS4-SC] ds failed (%d)", (int)r); return 0; }
-    {
-        VkBufferCreateInfo gbi = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 256, .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT };
-        if (vkCreateBuffer(V.dev, &gbi, NULL, &P4.gamma_buf) == VK_SUCCESS) {
-            VkMemoryRequirements gmr; vkGetBufferMemoryRequirements(V.dev, P4.gamma_buf, &gmr);
-            int32_t gt = type_memoire(gmr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-            VkMemoryAllocateInfo gai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = gmr.size, .memoryTypeIndex = (uint32_t)(gt >= 0 ? gt : 0) };
-            if (vkAllocateMemory(V.dev, &gai, NULL, &P4.gamma_mem) == VK_SUCCESS &&
-                vkBindBufferMemory(V.dev, P4.gamma_buf, P4.gamma_mem, 0) == VK_SUCCESS &&
-                vkMapMemory(V.dev, P4.gamma_mem, 0, 256, 0, (void **)&P4.gamma_ptr) == VK_SUCCESS) {
-                P4.gamma_ptr[0] = 0.68f; P4.gamma_ptr[1] = 0.0f; P4.gamma_ptr[2] = 0.0f; P4.gamma_ptr[3] = 0.0f;
-            }
-        }
-    }
     VkSamplerCreateInfo smi = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
@@ -2883,18 +2864,13 @@ static int ps4_swapchain_present(int id) {
     g_ps4_wd_phase = "ps4_swapchain_blit";
     g_ps4_perf.acquire_us += sceKernelGetProcessTime() - acquire_start;
     if (r || img_idx >= P4.nimg) return soumettre();
-    extern volatile float g_ps4_gamma_exp;
-    if (P4.gamma_ptr) P4.gamma_ptr[0] = g_ps4_gamma_exp;
     VkDescriptorSet dset = P4.ds[(P4.ds_cur++) & 3u];
     VkDescriptorImageInfo ii = { P4.samp, V.c[id].vue, VK_IMAGE_LAYOUT_GENERAL };
-    VkDescriptorBufferInfo gbi = { P4.gamma_buf, 0, 16 };
-    VkWriteDescriptorSet w[2] = {
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 0,
-          .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 1,
-          .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &gbi },
+    VkWriteDescriptorSet w = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 0,
+        .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii
     };
-    vkUpdateDescriptorSets(V.dev, 2, w, 0, NULL);
+    vkUpdateDescriptorSets(V.dev, 1, &w, 0, NULL);
     cb_ouvrir();
     rendu_fermer();
     barriere();
