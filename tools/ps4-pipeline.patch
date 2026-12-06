@@ -1,0 +1,156 @@
+--- vk_ps4_pipeline.c
++++ vk_ps4_pipeline.c
+@@ -1101,15 +1101,59 @@
+     if (set->resource_table.allocated) sceGnmDirectMemoryRelease(&set->resource_table);
+     vk_ps4_free(alloc, set);
+ }
++/* Sub-allocate 1280-byte (2 KiB aligned) GPU resource tables from a single 4 MiB
++ * Garlic slab per pool (fits 2048 sets in 4 MiB instead of 16+ MiB of 64 KiB pages). */
++#define SC2_DESC_SLAB_SETS 2048u
++#define SC2_DESC_SLAB_STRIDE 2048u
++#define SC2_DESC_SLAB_BYTES (SC2_DESC_SLAB_SETS * SC2_DESC_SLAB_STRIDE)
++typedef struct {
++    VkPs4DescriptorPool *pool;
++    GnmDirectMemory slab;
++    uint32_t slab_used;
++    VkPs4DescriptorSet *free_list[SC2_DESC_SLAB_SETS];
++    uint32_t free_count;
++} Sc2DescPoolExt;
++static Sc2DescPoolExt sc2_desc_ext[4];
++
++static Sc2DescPoolExt *sc2_desc_ext_for(VkPs4DescriptorPool *pool, bool create) {
++    for (uint32_t i = 0; i < 4; ++i)
++        if (sc2_desc_ext[i].pool == pool) return &sc2_desc_ext[i];
++    if (!create) return NULL;
++    for (uint32_t i = 0; i < 4; ++i) {
++        if (!sc2_desc_ext[i].pool) {
++            memset(&sc2_desc_ext[i], 0, sizeof(sc2_desc_ext[i]));
++            sc2_desc_ext[i].pool = pool;
++            return &sc2_desc_ext[i];
++        }
++    }
++    return NULL;
++}
++
++static bool reusable_set(const VkPs4DescriptorSet *set, const VkPs4DescriptorSetLayout *layout) {
++    if (set->binding_count != layout->binding_count) return false;
++    for (uint32_t i = 0; i < set->binding_count; ++i) {
++        if (set->bindings[i].binding_number != layout->bindings[i].binding ||
++            set->bindings[i].type != layout->bindings[i].descriptorType)
++            return false;
++    }
++    return true;
++}
++
+ VKAPI_ATTR VkResult VKAPI_CALL
+ vk_ps4_ResetDescriptorPool(VkDevice device, VkDescriptorPool descriptorPool, VkDescriptorPoolResetFlags flags) {
+     (void)device; (void)flags;
+     VkPs4DescriptorPool *pool = (VkPs4DescriptorPool *)descriptorPool;
+     if (!pool) return VK_ERROR_INITIALIZATION_FAILED;
++    Sc2DescPoolExt *ext = sc2_desc_ext_for(pool, true);
+     while (pool->live_sets) {
+         VkPs4DescriptorSet *set = pool->live_sets;
+         pool->live_sets = set->next;
+-        release_set(set);
++        if (ext && ext->free_count < SC2_DESC_SLAB_SETS)
++            ext->free_list[ext->free_count++] = set;
++        else if (pool->free_count < VK_PS4_MAX_POOLED_SETS)
++            pool->free_list[pool->free_count++] = set;
++        else
++            release_set(set);
+     }
+     pool->sets_allocated = 0;
+     return VK_SUCCESS;
+@@ -1118,7 +1162,15 @@
+ vk_ps4_DestroyDescriptorPool(VkDevice device, VkDescriptorPool descriptorPool, const VkAllocationCallbacks *pAllocator) {
+     if (!device || !descriptorPool) return;
+     VkPs4Device *dev = (VkPs4Device *)device;
++    VkPs4DescriptorPool *pool = (VkPs4DescriptorPool *)descriptorPool;
+     vk_ps4_ResetDescriptorPool(device, descriptorPool, 0);
++    Sc2DescPoolExt *ext = sc2_desc_ext_for(pool, false);
++    if (ext) {
++        while (ext->free_count) release_set(ext->free_list[--ext->free_count]);
++        if (ext->slab.allocated) sceGnmDirectMemoryRelease(&ext->slab);
++        memset(ext, 0, sizeof(*ext));
++    }
++    while (pool->free_count) release_set(pool->free_list[--pool->free_count]);
+     vk_ps4_free(pAllocator ? pAllocator : &dev->allocator, (void *)descriptorPool);
+ }
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -1148,30 +1200,55 @@
+         return VK_ERROR_OUT_OF_POOL_MEMORY;
+     VkResult result = VK_ERROR_OUT_OF_HOST_MEMORY;
+     for (uint32_t i = 0; i < info->descriptorSetCount; ++i) {
+-        VkPs4DescriptorSet *set = vk_ps4_alloc_zero(&dev->allocator, sizeof(*set), 16);
+-        if (!set) goto fail;
+-        set->type = VK_PS4_OBJ_DESCRIPTOR_SET; set->device = dev; set->pool = pool;
+-        set->layout = (VkPs4DescriptorSetLayout *)info->pSetLayouts[i];
+-        set->binding_count = set->layout->binding_count;
+-        if (sceGnmDirectMemoryAllocate(&set->resource_table, 1280, 65536,
+-                GNM_DIRECT_MEMORY_TYPE_WC_GARLIC, GNM_PROT_CPU_GPU_RW) != GNM_ERROR_OK) {
+-            release_set(set); result = VK_ERROR_OUT_OF_DEVICE_MEMORY; goto fail;
++        VkPs4DescriptorSetLayout *layout = (VkPs4DescriptorSetLayout *)info->pSetLayouts[i];
++        Sc2DescPoolExt *ext = sc2_desc_ext_for(pool, true);
++        VkPs4DescriptorSet *set = (ext && ext->free_count) ? ext->free_list[--ext->free_count]
++            : (pool->free_count ? pool->free_list[--pool->free_count] : NULL);
++        if (set && !reusable_set(set, layout)) {
++            release_set(set);
++            set = NULL;
+         }
+-        memset(set->resource_table.mapped, 0, 1280);
+-        for (uint32_t b = 0; b < set->binding_count; ++b) {
+-            VkPs4DescriptorBinding *dst = &set->bindings[b];
+-            dst->binding_number = set->layout->bindings[b].binding;
+-            dst->type = set->layout->bindings[b].descriptorType; dst->count = 1;
+-            if (dst->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+-                dst->buffers = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmBuffer), 16);
+-                if (!dst->buffers) { release_set(set); goto fail; }
+-            } else {
+-                dst->textures = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmTexture), 16);
+-                dst->samplers = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmSampler), 16);
+-                if (!dst->textures || !dst->samplers) { release_set(set); goto fail; }
++        if (set) {
++            for (uint32_t b = 0; b < set->binding_count; ++b) {
++                VkPs4DescriptorBinding *dst = &set->bindings[b];
++                if (dst->buffers) memset(dst->buffers, 0, sizeof(*dst->buffers));
++                if (dst->textures) memset(dst->textures, 0, sizeof(*dst->textures));
++                if (dst->samplers) memset(dst->samplers, 0, sizeof(*dst->samplers));
++            }
++        } else {
++            set = vk_ps4_alloc_zero(&dev->allocator, sizeof(*set), 16);
++            if (!set) goto fail;
++            set->type = VK_PS4_OBJ_DESCRIPTOR_SET; set->device = dev; set->pool = pool;
++            set->binding_count = layout->binding_count;
++            if (ext && ext->slab_used < SC2_DESC_SLAB_SETS) {
++                if (!ext->slab.allocated && sceGnmDirectMemoryAllocate(&ext->slab, SC2_DESC_SLAB_BYTES, 65536,
++                        GNM_DIRECT_MEMORY_TYPE_WC_GARLIC, GNM_PROT_CPU_GPU_RW) != GNM_ERROR_OK) {
++                    release_set(set); result = VK_ERROR_OUT_OF_DEVICE_MEMORY; goto fail;
++                }
++                set->resource_table.allocated = 0;
++                set->resource_table.mapped = (uint8_t *)ext->slab.mapped + (size_t)ext->slab_used * SC2_DESC_SLAB_STRIDE;
++                ext->slab_used++;
++            } else if (sceGnmDirectMemoryAllocate(&set->resource_table, 1280, 65536,
++                    GNM_DIRECT_MEMORY_TYPE_WC_GARLIC, GNM_PROT_CPU_GPU_RW) != GNM_ERROR_OK) {
++                release_set(set); result = VK_ERROR_OUT_OF_DEVICE_MEMORY; goto fail;
++            }
++            for (uint32_t b = 0; b < set->binding_count; ++b) {
++                VkPs4DescriptorBinding *dst = &set->bindings[b];
++                dst->binding_number = layout->bindings[b].binding;
++                dst->type = layout->bindings[b].descriptorType; dst->count = 1;
++                if (dst->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
++                    dst->buffers = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmBuffer), 16);
++                    if (!dst->buffers) { release_set(set); goto fail; }
++                } else {
++                    dst->textures = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmTexture), 16);
++                    dst->samplers = vk_ps4_alloc_zero(&dev->allocator, sizeof(GnmSampler), 16);
++                    if (!dst->textures || !dst->samplers) { release_set(set); goto fail; }
++                }
++                dst->resources_allocated = true;
+             }
+-            dst->resources_allocated = true;
+         }
++        set->layout = layout;
++        memset(set->resource_table.mapped, 0, 1280);
+         set->next = pool->live_sets; pool->live_sets = set; ++pool->sets_allocated;
+         out[i] = (VkDescriptorSet)set;
+     }

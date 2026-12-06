@@ -1,0 +1,18 @@
+--- vk_ps4_descriptor.c
++++ vk_ps4_descriptor.c
+@@ -416,8 +416,13 @@
+                    count * sizeof(GnmSampler));
+         }
+     }
+-    for (uint32_t i = 0; i < descriptorWriteCount; ++i)
+-        publish_table((VkPs4DescriptorSet *)pDescriptorWrites[i].dstSet);
++    /* All writes are complete. Consecutive bindings in the same set
++     * share one GPU resource table and only need one publication. */
++    for (uint32_t i = 0; i < descriptorWriteCount; ++i) {
++        if (i + 1 == descriptorWriteCount ||
++            pDescriptorWrites[i].dstSet != pDescriptorWrites[i + 1].dstSet)
++            publish_table((VkPs4DescriptorSet *)pDescriptorWrites[i].dstSet);
++    }
+     for (uint32_t i = 0; i < descriptorCopyCount; ++i)
+         publish_table((VkPs4DescriptorSet *)pDescriptorCopies[i].dstSet);
+ 
