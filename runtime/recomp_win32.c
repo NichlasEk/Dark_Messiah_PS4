@@ -254,8 +254,35 @@ static uint8_t *try_pad_splash_tga_16_9(FILE *fp, size_t *out_size) {
 typedef struct FindState {
     DIR *dir;
     char pattern[128];
+    char dir_path[1024];
 } FindState;
 static FindState g_finds[MAX_FIND_HANDLES];
+
+static void fill_find_data(RecompCpu *cpu, uint32_t data_va, const char *dir_path, const char *fname) {
+    if (!data_va) return;
+    memset(cpu->mem + data_va, 0, 320);
+    uint32_t attrs = 0x80u; /* FILE_ATTRIBUTE_NORMAL */
+    uint64_t ftime = 132000000000000000ULL;
+    uint64_t fsize = 0;
+    char full[1400];
+    snprintf(full, sizeof(full), "%s/%s", dir_path, fname);
+    struct stat st;
+    if (stat(full, &st) == 0) {
+        if (S_ISDIR(st.st_mode)) attrs = 0x10u; /* FILE_ATTRIBUTE_DIRECTORY */
+        fsize = (uint64_t)st.st_size;
+        ftime = ((uint64_t)st.st_mtime + 11644473600ULL) * 10000000ULL;
+    }
+    mem_w32(cpu, data_va + 0, attrs);
+    mem_w32(cpu, data_va + 4, (uint32_t)(ftime & 0xFFFFFFFFu));
+    mem_w32(cpu, data_va + 8, (uint32_t)(ftime >> 32));
+    mem_w32(cpu, data_va + 12, (uint32_t)(ftime & 0xFFFFFFFFu));
+    mem_w32(cpu, data_va + 16, (uint32_t)(ftime >> 32));
+    mem_w32(cpu, data_va + 20, (uint32_t)(ftime & 0xFFFFFFFFu));
+    mem_w32(cpu, data_va + 24, (uint32_t)(ftime >> 32));
+    mem_w32(cpu, data_va + 28, (uint32_t)(fsize >> 32));
+    mem_w32(cpu, data_va + 32, (uint32_t)(fsize & 0xFFFFFFFFu));
+    snprintf((char *)(cpu->mem + data_va + 44), 260, "%s", fname);
+}
 
 static int wildcard_match(const char *pat, const char *str) {
     while (*pat) {
@@ -1095,11 +1122,8 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
                 if (slot == MAX_FIND_HANDLES) { closedir(d); stdcall_ret(cpu, 2, 0xFFFFFFFFu); return; }
                 g_finds[slot].dir = d;
                 snprintf(g_finds[slot].pattern, sizeof(g_finds[slot].pattern), "%s", file_pat);
-                if (data_va) {
-                    memset(cpu->mem + data_va, 0, 320);
-                    mem_w32(cpu, data_va, 0x80u);
-                    snprintf((char *)(cpu->mem + data_va + 44), 260, "%s", ent->d_name);
-                }
+                snprintf(g_finds[slot].dir_path, sizeof(g_finds[slot].dir_path), "%s", resolved_dir);
+                fill_find_data(cpu, data_va, resolved_dir, ent->d_name);
                 stdcall_ret(cpu, 2, FIND_HANDLE_BASE + slot);
                 return;
             }
@@ -1118,11 +1142,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         while ((ent = readdir(fs->dir)) != NULL) {
             if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
             if (wildcard_match(fs->pattern, ent->d_name)) {
-                if (data_va) {
-                    memset(cpu->mem + data_va, 0, 320);
-                    mem_w32(cpu, data_va, 0x80u);
-                    snprintf((char *)(cpu->mem + data_va + 44), 260, "%s", ent->d_name);
-                }
+                fill_find_data(cpu, data_va, fs->dir_path, ent->d_name);
                 stdcall_ret(cpu, 2, 1);
                 return;
             }
