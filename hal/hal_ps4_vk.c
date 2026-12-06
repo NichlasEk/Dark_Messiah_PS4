@@ -495,26 +495,11 @@ void hal_poll_input(HalInput *out) {
     }
     uint32_t b = ok ? pad.buttons : 0u;
 
-    ovl_handle_input(g_prev_buttons, b,
-                     ORBIS_PAD_BUTTON_L3, ORBIS_PAD_BUTTON_R3,
-                     ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN,
-                     ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT,
-                     ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE,
-                     ORBIS_PAD_BUTTON_SQUARE, ORBIS_PAD_BUTTON_TRIANGLE,
-                     ORBIS_PAD_BUTTON_OPTIONS);
-
-    pump_ovl_typed_text();
-
-    /* Ensure pending fade-in frames (e.g. briefing intro text/planet) and
-     * the L3+R3 menu / Virtual Keyboard always redraw at 60Hz even when the
-     * game is idle waiting for user input! */
-    if ((g_fb_dirty || g_ovl_open || g_ovl_kbd_open) && (now - g_last_present_ms) >= 16u) {
+    /* Note: The old CPU-scanout L3+R3 overlay (ovl_handle_input) is disabled on
+     * Dark Messiah because GPU swapchain rendering does not display it — pressing
+     * L3+R3 while sprinting would invisibly set g_ovl_open=1 and freeze all input! */
+    if (g_fb_dirty && (now - g_last_present_ms) >= 16u) {
         hal_present();
-    }
-
-    if (g_ovl_open || g_ovl_kbd_open) {
-        g_prev_buttons = b;
-        return;
     }
 
     /* Auto-release FPS mode when Source Engine stops centering cursor (Pause/Main Menu) */

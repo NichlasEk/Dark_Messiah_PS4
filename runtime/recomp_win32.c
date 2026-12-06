@@ -104,6 +104,30 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
         }
     }
 #endif
+    /* Negative cache for read-only missing loose files (outside mutable save/cfg dirs)
+     * to avoid thousands of redundant stat()/opendir() HDD syscalls during PS4 map loading. */
+    static uint64_t g_neg_hash[4096];
+    static int      g_neg_len[4096];
+    int neg_eligible = (!for_write && rel[0] &&
+                        strncasecmp(rel, "mm/save", 7) != 0 && strncasecmp(rel, "save", 4) != 0 &&
+                        strncasecmp(rel, "mm/cfg", 6) != 0 && strncasecmp(rel, "cfg", 3) != 0 &&
+                        strstr(rel, "SAVE") == NULL && strstr(rel, "save") == NULL);
+    uint64_t neg_h = 0;
+    uint32_t neg_slot = 0;
+    if (neg_eligible) {
+        neg_h = 14695981039346656037ull;
+        for (size_t i = 0; i < ri; ++i) {
+            uint8_t c = (uint8_t)tolower((unsigned char)rel[i]);
+            neg_h ^= c;
+            neg_h *= 1099511628211ull;
+        }
+        if (neg_h == 0) neg_h = 1;
+        neg_slot = (uint32_t)(neg_h & 4095u);
+        if (g_neg_hash[neg_slot] == neg_h && g_neg_len[neg_slot] == (int)ri) {
+            snprintf(out, out_sz, "%s/%s", root, rel);
+            return -1;
+        }
+    }
     /* Fast-path: check exact case direct path via stat() before walking directories with opendir() */
     if (rel[0]) {
         struct stat st_fast;
@@ -154,6 +178,10 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
                 if (rest && *rest) {
                     size_t c2 = strlen(out);
                     snprintf(out + c2, out_sz - c2, "/%s", rest);
+                }
+                if (neg_eligible) {
+                    g_neg_hash[neg_slot] = neg_h;
+                    g_neg_len[neg_slot] = (int)ri;
                 }
                 return -1;
             }

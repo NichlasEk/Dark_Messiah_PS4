@@ -261,7 +261,7 @@ static uint32_t t_GetLevelDesc(CPU *c, uint32_t s, const uint32_t *a) { (void)c;
  * rendu, 320 000 objets (35 Mo d'arène) en 20 min de banc, une part de l'épuisement d'arène du Fold. Les objets
  * n'étant jamais libérés, une adresse de texture n'est jamais réutilisée : le cache ne peut pas rendre une surface
  * d'une autre texture. Table pleine : surface neuve, comme avant. */
-#define NSURFC 16384
+#define NSURFC 131072
 static struct { uint32_t tex, code, sf; } g_surfc[NSURFC];
 static pthread_mutex_t g_surfc_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_n_surfc_neuves, g_n_surfc_reprises;
@@ -269,12 +269,12 @@ static uint64_t g_n_surfc_neuves, g_n_surfc_reprises;
  * que la recherche traverse et que l'insertion reprend ; au-delà de NSURFC / 4 pierres tombales, table recompactée. */
 #define SURFC_TOMBE 1u
 static uint32_t g_surfc_tombes;
-static uint32_t surfc_case(uint32_t s, uint32_t code) { return ((s >> 4) * 2654435761u ^ code * 40503u) % NSURFC; }
+static uint32_t surfc_case(uint32_t s, uint32_t code) { return ((s >> 4) * 2654435761u ^ code * 40503u) & (NSURFC - 1u); }
 static uint32_t surf_niveau(uint32_t s, uint32_t niveau, uint32_t code)
 {
     pthread_mutex_lock(&g_surfc_mu);
     uint32_t k = surfc_case(s, code), n = 0, sf = 0, libre = ~0u;
-    for (; n < NSURFC && g_surfc[k].tex; k = (k + 1) % NSURFC, n++) {
+    for (; n < NSURFC && g_surfc[k].tex; k = (k + 1u) & (NSURFC - 1u), n++) {
         if (g_surfc[k].tex == SURFC_TOMBE) { if (libre == ~0u) libre = k; continue; }   /* V5.1 */
         if (g_surfc[k].tex == s && g_surfc[k].code == code) { sf = g_surfc[k].sf; break; }
     }

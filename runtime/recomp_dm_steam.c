@@ -47,7 +47,9 @@ typedef struct VpkArchive {
     char base_prefix[512];/* e.g. .../vpks/depot_2101 */
     uint32_t data_offset; /* for archive_index == 0x7FFF */
     FILE *dir_fp;
+    uint64_t dir_pos;
     FILE *sub_fp[VPK_MAX_SUBARCHIVES];
+    uint64_t sub_pos[VPK_MAX_SUBARCHIVES];
 } VpkArchive;
 
 typedef struct VpkEntry {
@@ -489,23 +491,33 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
         total += take;
     }
 
-    /* Archive body portion (using cached FILE* per archive for 10x faster map loading) */
+    /* Archive body portion (using cached FILE* + 64KB stdio buffer + tracked file_pos
+     * to avoid flushing stdio buffer on sequential reads -> huge PS4 HDD speedup!) */
     if (want > 0 && ve->length > 0) {
         VpkArchive *arch = &g_vpk_archives[ve->vpk_idx];
-        uint32_t file_off = ve->offset + (sf->pos - ve->preload_len);
+        uint64_t file_off = (uint64_t)ve->offset + (uint64_t)(sf->pos - ve->preload_len);
         FILE *f = NULL;
+        uint64_t *cur_pos = NULL;
         int close_after = 0;
         if (ve->arch_idx == 0x7FFFu) {
-            if (!arch->dir_fp) arch->dir_fp = fopen(arch->dir_path, "rb");
+            if (!arch->dir_fp) {
+                arch->dir_fp = fopen(arch->dir_path, "rb");
+                if (arch->dir_fp) setvbuf(arch->dir_fp, NULL, _IOFBF, 65536);
+                arch->dir_pos = ~0ull;
+            }
             f = arch->dir_fp;
+            cur_pos = &arch->dir_pos;
             file_off += arch->data_offset;
         } else if (ve->arch_idx < VPK_MAX_SUBARCHIVES) {
             if (!arch->sub_fp[ve->arch_idx]) {
                 char apath[640];
                 snprintf(apath, sizeof(apath), "%s_%03u.vpk", arch->base_prefix, (unsigned)ve->arch_idx);
                 arch->sub_fp[ve->arch_idx] = fopen(apath, "rb");
+                if (arch->sub_fp[ve->arch_idx]) setvbuf(arch->sub_fp[ve->arch_idx], NULL, _IOFBF, 65536);
+                arch->sub_pos[ve->arch_idx] = ~0ull;
             }
             f = arch->sub_fp[ve->arch_idx];
+            cur_pos = &arch->sub_pos[ve->arch_idx];
         } else {
             char apath[640];
             snprintf(apath, sizeof(apath), "%s_%03u.vpk", arch->base_prefix, (unsigned)ve->arch_idx);
@@ -513,8 +525,14 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
             close_after = 1;
         }
         if (f) {
-            if (fseek(f, (long)file_off, SEEK_SET) == 0) {
+            int seek_ok = 1;
+            if (!cur_pos || *cur_pos != file_off) {
+                seek_ok = (fseek(f, (long)file_off, SEEK_SET) == 0);
+                if (cur_pos) *cur_pos = seek_ok ? file_off : ~0ull;
+            }
+            if (seek_ok) {
                 size_t got = fread(dst, 1, want, f);
+                if (cur_pos) *cur_pos = file_off + (uint64_t)got;
                 sf->pos += (uint32_t)got;
                 total += (uint32_t)got;
             }
