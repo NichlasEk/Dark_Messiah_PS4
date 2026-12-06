@@ -79,7 +79,7 @@
              GNM_PROT_CPU_GPU_RW) != GNM_ERROR_OK) goto exhausted;
      void *snapshot = (char *)cmd->vertex_tables.mapped + cmd->vertex_tables_used;
      memcpy(snapshot, table, size);
-@@ -2270,6 +2300,116 @@
+@@ -2270,6 +2300,157 @@
      }
  }
  
@@ -98,7 +98,47 @@
 +
 +/* Private SC2 path: the caller owns two disjoint, CPU-mapped, coherent
 + * staging regions until submission completes. Never use guest memory here. */
-+#define SC2_UPLOAD_TILES_MAX_BYTES (4u * 1024u * 1024u)
++#define SC2_UPLOAD_TILES_MAX_BYTES (16u * 1024u * 1024u)
++
++typedef struct {
++    uint32_t width, height, surface_bytes;
++    uint32_t valid;
++} Sc2TileLut;
++static Sc2TileLut s_tile_luts[4];
++static uint32_t s_tile_lut_buf[4][65536];
++static uint32_t s_tile_lut_next = 0;
++
++static const uint32_t *get_sc2_tile_lut(GpaSurfaceContext *ctx, uint32_t width,
++                                        uint32_t height, uint32_t surface_bytes) {
++    for (int i = 0; i < 4; ++i) {
++        if (s_tile_luts[i].valid && s_tile_luts[i].width == width &&
++            s_tile_luts[i].height == height && s_tile_luts[i].surface_bytes == surface_bytes)
++            return s_tile_lut_buf[i];
++    }
++    uint32_t tx = (width + 7u) / 8u;
++    uint32_t ty = (height + 7u) / 8u;
++    uint32_t ntiles = tx * ty;
++    if (ntiles > 65536u) return NULL;
++    uint32_t slot = (s_tile_lut_next++) & 3u;
++    uint32_t *offs = s_tile_lut_buf[slot];
++    uint32_t idx = 0;
++    for (uint32_t y = 0; y < height; y += 8) {
++        for (uint32_t x = 0; x < width; x += 8) {
++            uint64_t offset, bit;
++            if (sceGpaComputeSurfaceCoord(&offset, &bit, ctx, x, y, 0, 0) != GPA_ERR_OK ||
++                bit || (offset & 255u) || offset + 256u > surface_bytes) {
++                s_tile_luts[slot].valid = 0;
++                return NULL;
++            }
++            offs[idx++] = (uint32_t)offset;
++        }
++    }
++    s_tile_luts[slot].width = width;
++    s_tile_luts[slot].height = height;
++    s_tile_luts[slot].surface_bytes = surface_bytes;
++    s_tile_luts[slot].valid = 1;
++    return offs;
++}
 +
 +static bool pack_sc2_display_tiles(GpaSurfaceContext *ctx, uint32_t width,
 +                                   uint32_t height, uint32_t surface_bytes,
@@ -107,14 +147,15 @@
 +        (surface_bytes & 255u) ||
 +        ctx->tilemode != GNM_TM_DISPLAY_2D_THIN || ctx->bitsperelement != 32 ||
 +        ctx->numfragsperpixel != 1) return false;
++    const uint32_t *offs = get_sc2_tile_lut(ctx, width, height, surface_bytes);
++    if (!offs) return false;
 +    if ((uint64_t)surface_bytes > (uint64_t)width * height * 4u)
 +        memset(packed, 0, surface_bytes);
++    uint32_t tidx = 0;
 +    for (uint32_t y = 0; y < height; y += 8) {
 +        uint32_t max_r = (y + 8 <= height) ? 8 : (height - y);
 +        for (uint32_t x = 0; x < width; x += 8) {
-+            uint64_t offset, bit;
-+            if (sceGpaComputeSurfaceCoord(&offset, &bit, ctx, x, y, 0, 0) != GPA_ERR_OK ||
-+                bit || (offset & 255u) || offset + 256u > surface_bytes) return false;
++            uint32_t offset = offs[tidx++];
 +            if (max_r == 8 && x + 8 <= width) {
 +                for (uint32_t row = 0; row < 8; ++row) {
 +                    const uint8_t *line = src + ((y + row) * width + x) * 4u;

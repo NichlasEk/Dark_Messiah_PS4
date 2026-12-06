@@ -1838,6 +1838,7 @@ static int dessin_reel(uint32_t type, uint32_t nprim, int indexe, int32_t base, 
     d.sc_en = D.rs[174];
     memcpy(d.sc, D.scissor, sizeof d.sc);
     d.zt = D.rs[7]; d.zw = D.rs[14]; d.zf = D.rs[23]; d.cull = D.rs[22];     /* passe 7n : profondeur et culling */
+    d.srgb_write = (D.rs[194] != 0);                                          /* D3DRS_SRGBWRITEENABLE */
     d.zbiais = D.rs[195]; d.zpente = D.rs[175];                               /* passe 7v3 : biais de profondeur */
     /* 21/10 : stencil D3D9 — les 13 D3DRS tels quels (valeurs brutes : op = D3DSTENCILOP, func = D3DCMP) */
     d.st_en = D.rs[52]; d.st_fail = D.rs[53]; d.st_zfail = D.rs[54]; d.st_pass = D.rs[55];

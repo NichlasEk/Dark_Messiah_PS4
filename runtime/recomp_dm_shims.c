@@ -1,11 +1,21 @@
 #include "recomp_cpu.h"
 #include "recomp_import_handlers.h"
 
+#include <ctype.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/time.h>
+
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "../third_party/stb_truetype.h"
+
+extern int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int for_write);
 
 /* --------------------------------------------------------------------------
  * Dark Messiah / Source Engine specific import shims
@@ -181,26 +191,183 @@ static int dm_is_marlett_name_a(const char *s) {
     return strcasecmp(s, "Marlett") == 0;
 }
 
-static int dm_is_marlett_name_w(RecompCpu *cpu, uint32_t va) {
-    if (!va) return 0;
-    char buf[32];
-    int i = 0;
-    for (; i < 31; ++i) {
-        uint16_t w = mem_r16(cpu, va + (uint32_t)i * 2u);
-        buf[i] = (w < 128u) ? (char)w : '?';
-        if (w == 0u) break;
+/* ---- TrueType font engine (stb_truetype) for Dark Messiah mm/resource/*.ttf ---- */
+typedef struct {
+    const char    *filename;
+    uint8_t       *data;
+    stbtt_fontinfo info;
+    int            loaded;
+} DmTtfFile;
+
+enum {
+    TTF_DM = 0, TTF_DMB, TTF_DMI, TTF_DMZ,
+    TTF_ARIAL, TTF_IGL, TTF_BOXROCKET, TTF_HL2, TTF_HL2CROSS,
+    TTF_COUNT
+};
+
+static DmTtfFile g_ttf_files[TTF_COUNT] = {
+    [TTF_DM]       = { "mm/resource/DM.ttf", NULL, {0}, 0 },
+    [TTF_DMB]      = { "mm/resource/DMb.ttf", NULL, {0}, 0 },
+    [TTF_DMI]      = { "mm/resource/DMi.ttf", NULL, {0}, 0 },
+    [TTF_DMZ]      = { "mm/resource/DMz.ttf", NULL, {0}, 0 },
+    [TTF_ARIAL]    = { "mm/resource/arial.ttf", NULL, {0}, 0 },
+    [TTF_IGL]      = { "mm/resource/igl.ttf", NULL, {0}, 0 },
+    [TTF_BOXROCKET]= { "mm/resource/boxrocket.ttf", NULL, {0}, 0 },
+    [TTF_HL2]      = { "mm/resource/halflife2.ttf", NULL, {0}, 0 },
+    [TTF_HL2CROSS] = { "mm/resource/hl2crosshairs.ttf", NULL, {0}, 0 },
+};
+static int g_ttf_inited = 0;
+
+static void dm_ttf_ensure_loaded(void) {
+    if (g_ttf_inited) return;
+    g_ttf_inited = 1;
+    int loaded_cnt = 0;
+    for (int i = 0; i < TTF_COUNT; ++i) {
+        char host_path[1024];
+        if (recomp_resolve_game_path(g_ttf_files[i].filename, host_path, sizeof(host_path), 0) != 0)
+            continue;
+        FILE *f = fopen(host_path, "rb");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz > 100 && sz < 8 * 1024 * 1024) {
+            uint8_t *buf = (uint8_t *)malloc((size_t)sz);
+            if (buf && fread(buf, 1, (size_t)sz, f) == (size_t)sz) {
+                int off = stbtt_GetFontOffsetForIndex(buf, 0);
+                if (off >= 0 && stbtt_InitFont(&g_ttf_files[i].info, buf, off)) {
+                    g_ttf_files[i].data = buf;
+                    g_ttf_files[i].loaded = 1;
+                    loaded_cnt++;
+                } else {
+                    free(buf);
+                }
+            } else {
+                free(buf);
+            }
+        }
+        fclose(f);
     }
-    buf[i] = '\0';
-    return dm_is_marlett_name_a(buf);
+    fprintf(stderr, "[gdi-ttf] Loaded %d/%d Dark Messiah TrueType fonts\n", loaded_cnt, TTF_COUNT);
 }
 
-uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va) {
+#define DM_MAX_FONTS 512
+#define DM_HFONT_BASE 0x65000010u
+typedef struct {
+    int   in_use;
+    int   is_marlett;
+    int   ttf_idx;
+    int   height;
+    int   ascent;
+    int   descent;
+    int   ave_w;
+    int   max_w;
+    float scale;
+    char  face[32];
+} DmFont;
+
+static DmFont g_dm_fonts[DM_MAX_FONTS];
+static int    g_dm_font_count = 0;
+
+static const DmFont *dm_find_font(uint32_t hfont) {
+    if (hfont >= DM_HFONT_BASE && hfont < DM_HFONT_BASE + DM_MAX_FONTS) {
+        uint32_t idx = hfont - DM_HFONT_BASE;
+        if (g_dm_fonts[idx].in_use) return &g_dm_fonts[idx];
+    }
+    return NULL;
+}
+
+static int dm_pick_ttf(const char *face, int weight, int italic) {
+    dm_ttf_ensure_loaded();
+    int bold = (weight >= 600);
+    int want = TTF_DM;
+    if (face && face[0]) {
+        if (strncasecmp(face, "Arial", 5) == 0 || strncasecmp(face, "Tahoma", 6) == 0 ||
+            strncasecmp(face, "Verdana", 7) == 0 || strncasecmp(face, "Courier", 7) == 0 ||
+            strncasecmp(face, "Lucida", 6) == 0 || strncasecmp(face, "MS ", 3) == 0) {
+            want = TTF_ARIAL;
+        } else if (strncasecmp(face, "IGaramond", 9) == 0) {
+            want = TTF_IGL;
+        } else if (strncasecmp(face, "HalfLife2", 9) == 0) {
+            want = TTF_HL2;
+        } else if (strncasecmp(face, "HL2cross", 8) == 0) {
+            want = TTF_HL2CROSS;
+        } else if (strncasecmp(face, "BoxRocket", 9) == 0) {
+            want = TTF_BOXROCKET;
+        } else {
+            if (bold && italic) want = TTF_DMZ;
+            else if (bold) want = TTF_DMB;
+            else if (italic) want = TTF_DMI;
+            else want = TTF_DM;
+        }
+    } else {
+        if (bold && italic) want = TTF_DMZ;
+        else if (bold) want = TTF_DMB;
+        else if (italic) want = TTF_DMI;
+        else want = TTF_DM;
+    }
+    if (g_ttf_files[want].loaded) return want;
+    if (g_ttf_files[TTF_DM].loaded) return TTF_DM;
+    if (g_ttf_files[TTF_ARIAL].loaded) return TTF_ARIAL;
+    return -1;
+}
+
+static uint32_t dm_gdi_create_font_ex(const char *face, int32_t cHeight, int32_t cWeight, uint32_t bItalic) {
+    if (dm_is_marlett_name_a(face)) return DM_HFONT_MARLETT;
+    int h = (cHeight < 0) ? -cHeight : cHeight;
+    if (h < 6) h = 16;
+    if (h > 128) h = 128;
+    int ttf_idx = dm_pick_ttf(face, cWeight, bItalic != 0);
+    if (ttf_idx < 0) return DM_HFONT_DEFAULT;
+
+    int slot = g_dm_font_count;
+    if (slot >= DM_MAX_FONTS) slot = DM_MAX_FONTS - 1;
+    else g_dm_font_count++;
+
+    DmFont *f = &g_dm_fonts[slot];
+    memset(f, 0, sizeof(*f));
+    f->in_use = 1;
+    f->is_marlett = 0;
+    f->ttf_idx = ttf_idx;
+    f->height = h;
+    f->scale = stbtt_ScaleForPixelHeight(&g_ttf_files[ttf_idx].info, (float)h);
+    int asc = 0, desc = 0, lg = 0;
+    stbtt_GetFontVMetrics(&g_ttf_files[ttf_idx].info, &asc, &desc, &lg);
+    f->ascent = (int)ceilf((float)asc * f->scale);
+    f->descent = (int)ceilf((float)(-desc) * f->scale);
+    if (f->ascent < 1) f->ascent = (h * 4) / 5;
+    if (f->descent < 1) f->descent = h - f->ascent;
+    if (f->descent < 1) f->descent = 1;
+    f->height = f->ascent + f->descent;
+    int adv_m = 0, lsb_m = 0;
+    stbtt_GetCodepointHMetrics(&g_ttf_files[ttf_idx].info, 'W', &adv_m, &lsb_m);
+    f->max_w = (int)ceilf((float)adv_m * f->scale);
+    if (f->max_w < 4) f->max_w = h;
+    int adv_a = 0, lsb_a = 0;
+    stbtt_GetCodepointHMetrics(&g_ttf_files[ttf_idx].info, 'n', &adv_a, &lsb_a);
+    f->ave_w = (int)ceilf((float)adv_a * f->scale);
+    if (f->ave_w < 4) f->ave_w = (h + 1) / 2;
+    snprintf(f->face, sizeof(f->face), "%s", (face && face[0]) ? face : "DM");
+    return DM_HFONT_BASE + (uint32_t)slot;
+}
+
+uint32_t dm_gdi_create_font_a(RecompCpu *cpu, int32_t h, int32_t weight, uint32_t italic, uint32_t face_va) {
     const char *face = face_va ? (const char *)(cpu->mem + face_va) : NULL;
-    return dm_is_marlett_name_a(face) ? DM_HFONT_MARLETT : DM_HFONT_DEFAULT;
+    return dm_gdi_create_font_ex(face, h, weight, italic);
 }
 
-uint32_t dm_gdi_create_font_w(RecompCpu *cpu, uint32_t face_va) {
-    return dm_is_marlett_name_w(cpu, face_va) ? DM_HFONT_MARLETT : DM_HFONT_DEFAULT;
+uint32_t dm_gdi_create_font_w(RecompCpu *cpu, int32_t h, int32_t weight, uint32_t italic, uint32_t face_va) {
+    char buf[32] = "";
+    if (face_va) {
+        int i = 0;
+        for (; i < 31; ++i) {
+            uint16_t w = mem_r16(cpu, face_va + (uint32_t)i * 2u);
+            buf[i] = (w < 128u) ? (char)w : '?';
+            if (w == 0u) break;
+        }
+        buf[i] = '\0';
+    }
+    return dm_gdi_create_font_ex(buf, h, weight, italic);
 }
 
 /* GDI DIBSection + Memory DC tracking for VGUI ExtTextOutW/A & TextOutA/W */
@@ -368,6 +535,112 @@ static inline void dm_dib_put_pixel(RecompCpu *cpu, const DmGdiDib *dib,
     }
 }
 
+static inline void dm_dib_blend_pixel(RecompCpu *cpu, const DmGdiDib *dib,
+                                      int32_t px, int32_t py, uint32_t colorref, uint8_t alpha) {
+    if (px < 0 || px >= dib->width || py < 0 || py >= dib->height || alpha == 0u) return;
+    int32_t row = dib->top_down ? py : (dib->height - 1 - py);
+    uint8_t r = (uint8_t)(colorref & 0xFFu);
+    uint8_t g = (uint8_t)((colorref >> 8) & 0xFFu);
+    uint8_t b = (uint8_t)((colorref >> 16) & 0xFFu);
+    if (dib->bpp == 32u) {
+        uint32_t off = dib->bits_va + ((uint32_t)row * (uint32_t)dib->width + (uint32_t)px) * 4u;
+        uint8_t rr = (uint8_t)(((uint32_t)r * alpha) / 255u);
+        uint8_t gg = (uint8_t)(((uint32_t)g * alpha) / 255u);
+        uint8_t bb = (uint8_t)(((uint32_t)b * alpha) / 255u);
+        uint32_t bgra = ((uint32_t)alpha << 24) | ((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb;
+        mem_w32(cpu, off, bgra);
+    } else if (dib->bpp == 24u) {
+        uint32_t stride = (uint32_t)((dib->width * 3 + 3) & ~3);
+        uint32_t off = dib->bits_va + (uint32_t)row * stride + (uint32_t)px * 3u;
+        uint8_t ob = cpu->mem[off + 0u];
+        uint8_t og = cpu->mem[off + 1u];
+        uint8_t or_ = cpu->mem[off + 2u];
+        uint32_t ia = 255u - alpha;
+        cpu->mem[off + 0u] = (uint8_t)(((uint32_t)b * alpha + (uint32_t)ob * ia) / 255u);
+        cpu->mem[off + 1u] = (uint8_t)(((uint32_t)g * alpha + (uint32_t)og * ia) / 255u);
+        cpu->mem[off + 2u] = (uint8_t)(((uint32_t)r * alpha + (uint32_t)or_ * ia) / 255u);
+    }
+}
+
+void dm_gdi_get_text_metrics(RecompCpu *cpu, uint32_t hdc, uint32_t tm, int is_wide) {
+    if (!tm) return;
+    DmGdiDc *dc = dm_find_dc(hdc);
+    const DmFont *f = dc ? dm_find_font(dc->selected_font) : NULL;
+    memset(cpu->mem + tm, 0, is_wide ? 60 : 56);
+    if (f) {
+        mem_w32(cpu, tm + 0u, (uint32_t)f->height);  /* tmHeight */
+        mem_w32(cpu, tm + 4u, (uint32_t)f->ascent);  /* tmAscent */
+        mem_w32(cpu, tm + 8u, (uint32_t)f->descent); /* tmDescent */
+        mem_w32(cpu, tm + 20u, (uint32_t)f->ave_w);  /* tmAveCharWidth */
+        mem_w32(cpu, tm + 24u, (uint32_t)f->max_w);  /* tmMaxCharWidth */
+        mem_w32(cpu, tm + 28u, 400u);                /* tmWeight */
+    } else {
+        mem_w32(cpu, tm + 0u, 16u);
+        mem_w32(cpu, tm + 4u, 13u);
+        mem_w32(cpu, tm + 8u, 3u);
+        mem_w32(cpu, tm + 20u, 8u);
+        mem_w32(cpu, tm + 24u, 12u);
+        mem_w32(cpu, tm + 28u, 400u);
+    }
+    if (!is_wide) {
+        cpu->mem[tm + 49u] = 32;
+        cpu->mem[tm + 50u] = 126;
+        cpu->mem[tm + 51u] = '?';
+        cpu->mem[tm + 52u] = ' ';
+    }
+}
+
+void dm_gdi_get_char_abc(RecompCpu *cpu, uint32_t hdc, uint32_t first, uint32_t last, uint32_t dst) {
+    if (!dst || last < first || (last - first) >= 65536u) return;
+    DmGdiDc *dc = dm_find_dc(hdc);
+    const DmFont *f = dc ? dm_find_font(dc->selected_font) : NULL;
+    const stbtt_fontinfo *info = (f && f->ttf_idx >= 0) ? &g_ttf_files[f->ttf_idx].info : NULL;
+    for (uint32_t i = 0; i <= (last - first); ++i) {
+        uint32_t ch = first + i;
+        int32_t a = 0, b = 8, c = 0;
+        if (info) {
+            int adv = 0, lsb = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            stbtt_GetCodepointHMetrics(info, (int)ch, &adv, &lsb);
+            stbtt_GetCodepointBitmapBox(info, (int)ch, f->scale, f->scale, &x0, &y0, &x1, &y1);
+            int adv_px = (int)floorf((float)adv * f->scale + 0.5f);
+            if (x1 > x0) {
+                a = x0;
+                b = x1 - x0;
+                c = adv_px - a - b;
+            } else {
+                a = 0;
+                b = 1;
+                c = adv_px - 1;
+            }
+        }
+        mem_w32(cpu, dst + i * 12u + 0u, (uint32_t)a);
+        mem_w32(cpu, dst + i * 12u + 4u, (uint32_t)b);
+        mem_w32(cpu, dst + i * 12u + 8u, (uint32_t)c);
+    }
+}
+
+void dm_gdi_get_text_extent(RecompCpu *cpu, uint32_t hdc, uint32_t str_va, uint32_t len, uint32_t sz_va, int is_wide) {
+    if (!sz_va) return;
+    DmGdiDc *dc = dm_find_dc(hdc);
+    const DmFont *f = dc ? dm_find_font(dc->selected_font) : NULL;
+    const stbtt_fontinfo *info = (f && f->ttf_idx >= 0) ? &g_ttf_files[f->ttf_idx].info : NULL;
+    if (!info || !str_va) {
+        mem_w32(cpu, sz_va, len * 8u);
+        mem_w32(cpu, sz_va + 4u, f ? (uint32_t)f->height : 16u);
+        return;
+    }
+    float total_w = 0.0f;
+    for (uint32_t i = 0; i < len && i < 4096u; ++i) {
+        uint32_t ch = is_wide ? (uint32_t)mem_r16(cpu, str_va + i * 2u) : (uint32_t)cpu->mem[str_va + i];
+        if (ch == 0u) break;
+        int adv = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(info, (int)ch, &adv, &lsb);
+        total_w += (float)adv * f->scale;
+    }
+    mem_w32(cpu, sz_va, (uint32_t)ceilf(total_w));
+    mem_w32(cpu, sz_va + 4u, (uint32_t)f->height);
+}
+
 void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
                          uint32_t opts, uint32_t lprc, uint32_t str_va,
                          uint32_t count, int is_wide) {
@@ -395,6 +668,36 @@ void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
         }
     }
     if (!str_va || count == 0u || count > 4096u) return;
+
+    const DmFont *f = (dc && dc->selected_font != DM_HFONT_MARLETT) ? dm_find_font(dc->selected_font) : NULL;
+    if (f && f->ttf_idx >= 0) {
+        const stbtt_fontinfo *info = &g_ttf_files[f->ttf_idx].info;
+        float pen_x = (float)x;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t ch = is_wide ? (uint32_t)mem_r16(cpu, str_va + i * 2u)
+                                  : (uint32_t)cpu->mem[str_va + i];
+            if (ch == 0u) break;
+            int adv = 0, lsb = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            stbtt_GetCodepointHMetrics(info, (int)ch, &adv, &lsb);
+            stbtt_GetCodepointBitmapBox(info, (int)ch, f->scale, f->scale, &x0, &y0, &x1, &y1);
+            int bw = x1 - x0, bh = y1 - y0;
+            if (bw > 0 && bh > 0 && bw <= 256 && bh <= 256) {
+                uint8_t bmp[256 * 256];
+                stbtt_MakeCodepointBitmap(info, bmp, bw, bh, bw, f->scale, f->scale, (int)ch);
+                int32_t gx = (int32_t)floorf(pen_x + 0.5f) + x0;
+                int32_t gy = y + f->ascent + y0;
+                for (int row = 0; row < bh; ++row) {
+                    for (int col = 0; col < bw; ++col) {
+                        uint8_t a = bmp[row * bw + col];
+                        if (a) dm_dib_blend_pixel(cpu, dib, gx + col, gy + row, fg, a);
+                    }
+                }
+            }
+            pen_x += (float)adv * f->scale;
+        }
+        return;
+    }
+
     int32_t y_pad = (y + 10 <= dib->height) ? 2 : 0;
     for (uint32_t i = 0; i < count; ++i) {
         uint32_t ch = is_wide ? (uint32_t)mem_r16(cpu, str_va + i * 2u)
@@ -770,37 +1073,25 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     }
     if (strcmp(name, "GetCharABCWidthsW") == 0 || strcmp(name, "GetCharABCWidthsFloatA") == 0 ||
         strcmp(name, "GetCharABCWidthsFloatW") == 0) {
-        uint32_t first = arg32(cpu, 1), last = arg32(cpu, 2), dst = arg32(cpu, 3);
-        if (dst && last >= first && (last - first) < 65536u) {
-            for (uint32_t i = 0; i <= (last - first); ++i) {
-                mem_w32(cpu, dst + i * 12u + 0u, 0u);
-                mem_w32(cpu, dst + i * 12u + 4u, 8u);
-                mem_w32(cpu, dst + i * 12u + 8u, 0u);
-            }
-        }
+        dm_gdi_get_char_abc(cpu, arg32(cpu, 0), arg32(cpu, 1), arg32(cpu, 2), arg32(cpu, 3));
         stdcall_ret(cpu, 4, 1u);
         return 1;
     }
     if (strcmp(name, "GetTextMetricsW") == 0) {
-        uint32_t tm = arg32(cpu, 1);
-        if (tm) {
-            memset(cpu->mem + tm, 0, 60);
-            mem_w32(cpu, tm + 0u, 16u); /* tmHeight */
-            mem_w32(cpu, tm + 4u, 13u); /* tmAscent */
-            mem_w32(cpu, tm + 8u, 3u);  /* tmDescent */
-            mem_w32(cpu, tm + 20u, 8u); /* tmAveCharWidth */
-            mem_w32(cpu, tm + 24u, 12u);/* tmMaxCharWidth */
-        }
+        dm_gdi_get_text_metrics(cpu, arg32(cpu, 0), arg32(cpu, 1), 1);
         stdcall_ret(cpu, 2, 1u);
         return 1;
     }
     if (strcmp(name, "CreateFontW") == 0) {
-        stdcall_ret(cpu, 14, dm_gdi_create_font_w(cpu, arg32(cpu, 13)));
+        stdcall_ret(cpu, 14, dm_gdi_create_font_w(cpu, (int32_t)arg32(cpu, 0), (int32_t)arg32(cpu, 4), arg32(cpu, 5), arg32(cpu, 13)));
         return 1;
     }
     if (strcmp(name, "CreateFontIndirectW") == 0) {
         uint32_t lplf = arg32(cpu, 0);
-        stdcall_ret(cpu, 1, dm_gdi_create_font_w(cpu, lplf ? (lplf + 28u) : 0u));
+        int32_t h = lplf ? (int32_t)mem_r32(cpu, lplf + 0u) : 16;
+        int32_t w = lplf ? (int32_t)mem_r32(cpu, lplf + 16u) : 400;
+        uint32_t it = lplf ? (uint32_t)cpu->mem[lplf + 20u] : 0u;
+        stdcall_ret(cpu, 1, dm_gdi_create_font_w(cpu, h, w, it, lplf ? (lplf + 28u) : 0u));
         return 1;
     }
     if (strcmp(name, "ExtTextOutW") == 0) {
@@ -818,8 +1109,7 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         return 1;
     }
     if (strcmp(name, "GetTextExtentPoint32W") == 0) {
-        uint32_t len = arg32(cpu, 2), sz = arg32(cpu, 3);
-        if (sz) { mem_w32(cpu, sz, len * 8u); mem_w32(cpu, sz + 4u, 16u); }
+        dm_gdi_get_text_extent(cpu, arg32(cpu, 0), arg32(cpu, 1), arg32(cpu, 2), arg32(cpu, 3), 1);
         stdcall_ret(cpu, 4, 1u);
         return 1;
     }
@@ -849,7 +1139,9 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     if (strcmp(name, "GetTextFaceA") == 0) {
         uint32_t hdc = arg32(cpu, 0), n = arg32(cpu, 1), dst = arg32(cpu, 2);
         DmGdiDc *dc = dm_find_dc(hdc);
-        const char *face = (dc && dc->selected_font == DM_HFONT_MARLETT) ? "Marlett" : "Arial";
+        const DmFont *f = dc ? dm_find_font(dc->selected_font) : NULL;
+        const char *face = (dc && dc->selected_font == DM_HFONT_MARLETT) ? "Marlett"
+                         : (f ? f->face : "DM");
         uint32_t len = (uint32_t)strlen(face) + 1u;
         if (dst && n >= len) memcpy(cpu->mem + dst, face, len);
         stdcall_ret(cpu, 3, len);
@@ -857,6 +1149,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     }
     if (strcmp(name, "GetFontUnicodeRanges") == 0) {
         stdcall_ret(cpu, 2, 0u);
+        return 1;
+    }
+    if (strcmp(name, "timeBeginPeriod") == 0 || strcmp(name, "timeEndPeriod") == 0) {
+        stdcall_ret(cpu, 1, 0u); /* TIMERR_NOERROR */
         return 1;
     }
     if (strcmp(name, "joyGetNumDevs") == 0) {
@@ -940,8 +1236,79 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     }
     if (strcmp(name, "GetGlyphOutlineA") == 0 || strcmp(name, "GetGlyphOutlineW") == 0) {
         /* 7 args: (hdc, uChar, uFormat, lpgm, cbBuffer, lpvBuffer, lpmat2) */
-        uint32_t uch = arg32(cpu, 1), fmt = arg32(cpu, 2), lpgm = arg32(cpu, 3);
+        uint32_t hdc = arg32(cpu, 0), uch = arg32(cpu, 1), fmt = arg32(cpu, 2), lpgm = arg32(cpu, 3);
         uint32_t cbbuf = arg32(cpu, 4), buf = arg32(cpu, 5);
+        DmGdiDc *dc = dm_find_dc(hdc);
+        const DmFont *f = (dc && dc->selected_font != DM_HFONT_MARLETT) ? dm_find_font(dc->selected_font) : NULL;
+        if (f && f->ttf_idx >= 0) {
+            const stbtt_fontinfo *info = &g_ttf_files[f->ttf_idx].info;
+            int adv = 0, lsb = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            stbtt_GetCodepointHMetrics(info, (int)uch, &adv, &lsb);
+            stbtt_GetCodepointBitmapBox(info, (int)uch, f->scale, f->scale, &x0, &y0, &x1, &y1);
+            int bw = x1 - x0, bh = y1 - y0;
+            int adv_px = (int)floorf((float)adv * f->scale + 0.5f);
+            if (bw <= 0 || bh <= 0 || bw > 256 || bh > 256) {
+                if (lpgm) {
+                    mem_w32(cpu, lpgm + 0u, 1u);
+                    mem_w32(cpu, lpgm + 4u, 1u);
+                    mem_w32(cpu, lpgm + 8u, 0u);
+                    mem_w32(cpu, lpgm + 12u, 0u);
+                    mem_w16(cpu, lpgm + 16u, (uint16_t)(adv_px > 0 ? adv_px : 4));
+                    mem_w16(cpu, lpgm + 18u, 0u);
+                }
+                if (fmt == 0u) { stdcall_ret(cpu, 7, 0u); return 1; }
+                if (!buf || cbbuf == 0u) { stdcall_ret(cpu, 7, 4u); return 1; }
+                uint32_t n = (cbbuf < 4u) ? cbbuf : 4u;
+                memset(cpu->mem + buf, 0, n);
+                stdcall_ret(cpu, 7, n);
+                return 1;
+            }
+            int is_mono = ((fmt & 0xFu) == 1u); /* GGO_BITMAP = 1-bit monochrome, DWORD-aligned rows */
+            uint32_t stride = is_mono ? ((((uint32_t)bw + 31u) >> 5) * 4u)
+                                      : (uint32_t)((bw + 3) & ~3);
+            uint32_t need = stride * (uint32_t)bh;
+            if (lpgm) {
+                mem_w32(cpu, lpgm + 0u, (uint32_t)bw);
+                mem_w32(cpu, lpgm + 4u, (uint32_t)bh);
+                mem_w32(cpu, lpgm + 8u, (uint32_t)x0);
+                mem_w32(cpu, lpgm + 12u, (uint32_t)(-y0)); /* GDI origin.y is upward from baseline */
+                mem_w16(cpu, lpgm + 16u, (uint16_t)(adv_px > 0 ? adv_px : bw));
+                mem_w16(cpu, lpgm + 18u, 0u);
+            }
+            if (fmt == 0u) {
+                stdcall_ret(cpu, 7, 0u);
+            } else if (!buf || cbbuf == 0u) {
+                stdcall_ret(cpu, 7, need);
+            } else {
+                uint8_t raw[256 * 256];
+                stbtt_MakeCodepointBitmap(info, raw, bw, bh, bw, f->scale, f->scale, (int)uch);
+                uint32_t out_n = (cbbuf < need) ? cbbuf : need;
+                memset(cpu->mem + buf, 0, out_n);
+                if (is_mono) {
+                    for (int yy = 0; yy < bh; ++yy) {
+                        uint32_t row_off = (uint32_t)yy * stride;
+                        for (int xx = 0; xx < bw; ++xx) {
+                            if (raw[yy * bw + xx] >= 110u) {
+                                uint32_t boff = row_off + ((uint32_t)xx >> 3);
+                                if (boff < cbbuf) cpu->mem[buf + boff] |= (uint8_t)(0x80u >> (xx & 7));
+                            }
+                        }
+                    }
+                } else {
+                    uint32_t max_val = ((fmt & 0xFu) == 4u) ? 4u : ((fmt & 0xFu) == 5u) ? 16u : 64u;
+                    for (int yy = 0; yy < bh; ++yy) {
+                        uint32_t row_off = (uint32_t)yy * stride;
+                        for (uint32_t xx = 0; xx < stride; ++xx) {
+                            if (row_off + xx >= cbbuf) break;
+                            uint8_t p = (xx < (uint32_t)bw) ? raw[yy * bw + (int)xx] : 0u;
+                            cpu->mem[buf + row_off + xx] = (uint8_t)(((uint32_t)p * max_val + 127u) / 255u);
+                        }
+                    }
+                }
+                stdcall_ret(cpu, 7, out_n);
+            }
+            return 1;
+        }
         if (lpgm) {
             mem_w32(cpu, lpgm + 0u, 8u);   /* gmBlackBoxX (4-byte aligned stride) */
             mem_w32(cpu, lpgm + 4u, 8u);   /* gmBlackBoxY */
@@ -956,7 +1323,6 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         } else if (!buf || cbbuf == 0u) {
             stdcall_ret(cpu, 7, need);
         } else {
-            DmGdiDc *dc = dm_find_dc(arg32(cpu, 0));
             const uint8_t *glyph = (dc && dc->selected_font == DM_HFONT_MARLETT) ? dm_marlett_glyph(uch) : NULL;
             if (!glyph) {
                 uint32_t idx = (uch >= 0x20u && uch <= 0x7Eu) ? (uch - 0x20u) : ('?' - 0x20u);

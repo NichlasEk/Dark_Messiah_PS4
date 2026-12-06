@@ -110,6 +110,7 @@ typedef struct {
              uint32_t biais, maxmip, aniso, bordure; } tex[16];   /* D3DSAMP_* (passe 7l : biais = bits d'un float) */
     uint32_t blend, src, dst, op, src_a, dst_a, op_a, masque_couleur;
     uint32_t blend_factor;                        /* D3DRS_BLENDFACTOR (193), ARGB8888 */
+    uint8_t  srgb_write;                          /* D3DRS_SRGBWRITEENABLE (194) */
     uint32_t sc_en;                               /* D3DRS_SCISSORTESTENABLE (174) */
     int32_t  sc[4];                               /* SetScissorRect: left, top, right, bottom */
     float hp[4], at[4];

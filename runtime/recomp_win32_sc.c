@@ -1715,14 +1715,17 @@ extern void recomp_files_unlock(void);
     if (strcmp(name, "GetCurrentObject") == 0) { sc_stdcall_ret(cpu, 2, 0x64000001u); return 1; }
     if (strcmp(name, "GetObjectA") == 0) { sc_stdcall_ret(cpu, 3, 0); return 1; }
     if (strcmp(name, "CreateFontA") == 0) {
-        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va);
-        sc_stdcall_ret(cpu, 14, dm_gdi_create_font_a(cpu, sc_arg32(cpu, 13)));
+        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, int32_t h, int32_t weight, uint32_t italic, uint32_t face_va);
+        sc_stdcall_ret(cpu, 14, dm_gdi_create_font_a(cpu, (int32_t)sc_arg32(cpu, 0), (int32_t)sc_arg32(cpu, 4), sc_arg32(cpu, 5), sc_arg32(cpu, 13)));
         return 1;
     }
     if (strcmp(name, "CreateFontIndirectA") == 0) {
-        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va);
+        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, int32_t h, int32_t weight, uint32_t italic, uint32_t face_va);
         uint32_t lplf = sc_arg32(cpu, 0);
-        sc_stdcall_ret(cpu, 1, dm_gdi_create_font_a(cpu, lplf ? (lplf + 28u) : 0u));
+        int32_t h = lplf ? (int32_t)mem_r32(cpu, lplf + 0u) : 16;
+        int32_t w = lplf ? (int32_t)mem_r32(cpu, lplf + 16u) : 400;
+        uint32_t it = lplf ? (uint32_t)cpu->mem[lplf + 20u] : 0u;
+        sc_stdcall_ret(cpu, 1, dm_gdi_create_font_a(cpu, h, w, it, lplf ? (lplf + 28u) : 0u));
         return 1;
     }
     if (strcmp(name, "SetTextColor") == 0) {
@@ -1745,45 +1748,28 @@ extern void recomp_files_unlock(void);
         return 1;
     }
     if (strcmp(name, "GetTextMetricsA") == 0) {
-        uint32_t tm = sc_arg32(cpu, 1);
-        if (tm) {
-            memset(cpu->mem + tm, 0, 56);
-            mem_w32(cpu, tm + 0u, 16u);  /* tmHeight */
-            mem_w32(cpu, tm + 4u, 13u);  /* tmAscent */
-            mem_w32(cpu, tm + 8u, 3u);   /* tmDescent */
-            mem_w32(cpu, tm + 20u, 8u);  /* tmAveCharWidth */
-            mem_w32(cpu, tm + 24u, 12u); /* tmMaxCharWidth */
-            mem_w32(cpu, tm + 28u, 400u);/* tmWeight */
-            cpu->mem[tm + 49u] = 32;     /* tmFirstChar */
-            cpu->mem[tm + 50u] = 126;    /* tmLastChar */
-            cpu->mem[tm + 51u] = '?';    /* tmDefaultChar */
-            cpu->mem[tm + 52u] = ' ';    /* tmBreakChar */
-        }
+        extern void dm_gdi_get_text_metrics(RecompCpu *cpu, uint32_t hdc, uint32_t tm, int is_wide);
+        dm_gdi_get_text_metrics(cpu, sc_arg32(cpu, 0), sc_arg32(cpu, 1), 0);
         sc_stdcall_ret(cpu, 2, 1);
         return 1;
     }
     if (strcmp(name, "GetTextExtentPoint32A") == 0) {
-        uint32_t len = sc_arg32(cpu, 2), sz = sc_arg32(cpu, 3);
-        if (sz) { mem_w32(cpu, sz, len * 8u); mem_w32(cpu, sz + 4, 14u); }
+        extern void dm_gdi_get_text_extent(RecompCpu *cpu, uint32_t hdc, uint32_t str_va, uint32_t len, uint32_t sz_va, int is_wide);
+        dm_gdi_get_text_extent(cpu, sc_arg32(cpu, 0), sc_arg32(cpu, 1), sc_arg32(cpu, 2), sc_arg32(cpu, 3), 0);
         sc_stdcall_ret(cpu, 4, 1);
         return 1;
     }
     if (strcmp(name, "GetTextExtentExPointA") == 0) {
+        extern void dm_gdi_get_text_extent(RecompCpu *cpu, uint32_t hdc, uint32_t str_va, uint32_t len, uint32_t sz_va, int is_wide);
         uint32_t len = sc_arg32(cpu, 2), nfit = sc_arg32(cpu, 4), sz = sc_arg32(cpu, 6);
         if (nfit) mem_w32(cpu, nfit, len);
-        if (sz) { mem_w32(cpu, sz, len * 8u); mem_w32(cpu, sz + 4, 14u); }
+        dm_gdi_get_text_extent(cpu, sc_arg32(cpu, 0), sc_arg32(cpu, 1), len, sz, 0);
         sc_stdcall_ret(cpu, 7, 1);
         return 1;
     }
     if (strcmp(name, "GetCharABCWidthsA") == 0) {
-        uint32_t first = sc_arg32(cpu, 1), last = sc_arg32(cpu, 2), dst = sc_arg32(cpu, 3);
-        if (dst && last >= first && (last - first) < 65536u) {
-            for (uint32_t i = 0; i <= (last - first); ++i) {
-                mem_w32(cpu, dst + i * 12u + 0u, 0u);
-                mem_w32(cpu, dst + i * 12u + 4u, 8u);
-                mem_w32(cpu, dst + i * 12u + 8u, 0u);
-            }
-        }
+        extern void dm_gdi_get_char_abc(RecompCpu *cpu, uint32_t hdc, uint32_t first, uint32_t last, uint32_t dst);
+        dm_gdi_get_char_abc(cpu, sc_arg32(cpu, 0), sc_arg32(cpu, 1), sc_arg32(cpu, 2), sc_arg32(cpu, 3));
         sc_stdcall_ret(cpu, 4, 1);
         return 1;
     }

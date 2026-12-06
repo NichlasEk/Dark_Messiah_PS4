@@ -3,6 +3,7 @@
 #include "dm_dll_map.h"
 
 #include <pthread.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,7 +54,20 @@ int sc2_ps4_profile_guest = 0;
 void sc2_gap_com_enter(void) {}
 void sc2_gap_com_leave(void) {}
 void sc2_audio_bilan(void) {}
-void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) { (void)r; (void)g; (void)b; }
+volatile float g_ps4_gamma_exp = 0.68f; /* balanced sRGB lift without washing out blacks; adjusted live by SetGammaRamp */
+void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const uint16_t b[256]) {
+    (void)r; (void)b;
+    if (!g) return;
+    float mid = (float)g[128] / 65535.0f;
+    if (mid < 0.05f) mid = 0.05f;
+    if (mid > 0.95f) mid = 0.95f;
+    /* ramp_exp = log(mid)/log(0.5): <1 when brighter, >1 when darker */
+    float ramp_exp = logf(mid) / -0.69314718f;
+    float exp_val = 0.68f * ramp_exp;
+    if (exp_val < 0.28f) exp_val = 0.28f;
+    if (exp_val > 1.80f) exp_val = 1.80f;
+    g_ps4_gamma_exp = exp_val;
+}
 static void ps4_crash_sig(int sig) {
     void **fp = (void **)__builtin_frame_address(0);
     uintptr_t bt[6] = { 0 };
@@ -99,7 +113,7 @@ int main(int argc, char **argv) {
     const char *root_dir = "data/Dark Messiah Might and Magic Single Player";
 #endif
     const char *screenshot = NULL;
-    const char *game_args = "-game mm -sw -w 1280 -h 720 -novid -console";
+    const char *game_args = "-game mm -sw -w 1280 -h 720 -console";
     int headless = 0;
     int max_frames = 0;
 

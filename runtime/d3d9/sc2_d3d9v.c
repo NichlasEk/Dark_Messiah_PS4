@@ -194,10 +194,12 @@ typedef struct {
     uint32_t w, h, fmt;
     int prof;
     VkFormat vf;
+    VkFormat vf_srgb;                      /* D3DRS_SRGBWRITEENABLE (194) view format on non-PS4 */
     VkImageAspectFlags aspect;
     VkImage img;
     VkDeviceMemory mem;
     VkImageView vue;
+    VkImageView vue_srgb;                  /* D3DRS_SRGBWRITEENABLE (194) SRGB color view */
     VkImageView vue_prof;                  /* passe 7n : vue aspect PROFONDEUR seul (attachement) */
     uint64_t n_clear, n_draw, n_present;   /* bilan par cible */
     uint64_t n_echant, n_copie_src, n_copie_dst;   /* passe 7w : lue comme texture, source/destination de StretchRect */
@@ -243,6 +245,7 @@ static struct {
     int rendu;                     /* cible du rendu dynamique ouvert, -1 */
     int rendu_ds;                  /* passe 7n : surface de profondeur attachée à ce rendu, -1 */
     int rendu_st;                  /* 21/10 : ce rendu attache aussi le STENCIL (vue deux aspects) */
+    int rendu_srgb;                /* D3DRS_SRGBWRITEENABLE (194) active on current pass */
     cible c[MAX_CIBLES];
     int nc, rt, ds;
     uint32_t vp[4]; float zmin, zmax;
@@ -1470,7 +1473,7 @@ static void rendu_fermer(void)
 #else
     vkCmdEndRendering(CB);
 #endif
-    V.rendu = -1; V.rendu_ds = -1; V.rendu_st = 0;
+    V.rendu = -1; V.rendu_ds = -1; V.rendu_st = 0; V.rendu_srgb = 0;
     chrono_segment(CH_HORS_PASSE, -1);   /* passe 10s : ce qui suit la fin d'une passe (barrière comprise) */
     barriere();
 }
@@ -1481,20 +1484,22 @@ static int ds_attachable(int id, int ds)
 {
     return ds >= 0 && ds < V.nc && V.c[ds].prof && V.c[ds].w >= V.c[id].w && V.c[ds].h >= V.c[id].h;
 }
-static void rendu_ouvrir_st(int id, int ds, int st);
-static void rendu_ouvrir(int id, int ds) { rendu_ouvrir_st(id, ds, 0); }
+static void rendu_ouvrir_st(int id, int ds, int st, int srgb);
+static void rendu_ouvrir(int id, int ds) { rendu_ouvrir_st(id, ds, 0, 0); }
 /* 21/10 : st = attacher aussi le stencil (seulement pour un dessin qui le teste : sur un GPU à tuiles, l'attacher à
  * TOUTES les passes de profondeur coûtait ≈ 25 % d'images au banc). Un rendu déjà ouvert AVEC stencil sert aussi les
  * dessins sans stencil (leurs pipelines déclarent alors le format stencil : clé k.sa). */
-static void rendu_ouvrir_st(int id, int ds, int st)
+static void rendu_ouvrir_st(int id, int ds, int st, int srgb)
 {
     if (!ds_attachable(id, ds)) ds = -1;
     st = st && ds >= 0 && (V.c[ds].aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
-    if (V.rendu == id && V.rendu_ds == ds && (V.rendu_st == st || V.rendu_st)) return;
+    srgb = srgb && V.c[id].vue_srgb != VK_NULL_HANDLE;
+    if (V.rendu == id && V.rendu_ds == ds && (V.rendu_st == st || V.rendu_st) && V.rendu_srgb == srgb) return;
     cb_ouvrir();
     rendu_fermer();
     cible *t = &V.c[id];
-    VkRenderingAttachmentInfo att = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = t->vue,
+    VkRenderingAttachmentInfo att = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                      .imageView = srgb ? t->vue_srgb : t->vue,
                                       .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
                                       .storeOp = VK_ATTACHMENT_STORE_OP_STORE };
     /* 21/10 : stencil D3D9 — avec stencil, Vulkan exige la MÊME vue (deux aspects) pour les attachements de
@@ -1523,7 +1528,7 @@ static void rendu_ouvrir_st(int id, int ds, int st)
 #else
     vkCmdBeginRendering(CB, &ri);
 #endif
-    V.rendu = id; V.rendu_ds = ds; V.rendu_st = st;
+    V.rendu = id; V.rendu_ds = ds; V.rendu_st = st; V.rendu_srgb = srgb;
 }
 
 /* ---- passe 10r (v13) : deux frames en vol — soumission, fences, libérations ----------
@@ -2003,7 +2008,9 @@ static void cible_liberer(cible *t)
     if (t->vue_prof && t->vue_prof != t->vue) ps4_fb_invalidate(t->vue_prof);
 #endif
     if (t->vue) vkDestroyImageView(V.dev, t->vue, NULL);
+    if (t->vue_srgb) vkDestroyImageView(V.dev, t->vue_srgb, NULL);
     if (t->vue_prof && t->vue_prof != t->vue) vkDestroyImageView(V.dev, t->vue_prof, NULL);
+    t->vue_srgb = VK_NULL_HANDLE;
     t->vue_prof = VK_NULL_HANDLE;
     if (t->img) vkDestroyImage(V.dev, t->img, NULL);
     if (t->mem) vkFreeMemory(V.dev, t->mem, NULL);
@@ -2031,6 +2038,17 @@ static int cible_creer(cible *t)
                              .format = t->vf, .extent = { t->w, t->h, 1 }, .mipLevels = 1, .arrayLayers = 1,
                              .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u,
                              .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED };
+#ifndef __PS4__
+    t->vf_srgb = VK_FORMAT_UNDEFINED;
+    t->vue_srgb = VK_NULL_HANDLE;
+    if (!t->prof && (t->vf == VK_FORMAT_B8G8R8A8_UNORM || t->vf == VK_FORMAT_R8G8B8A8_UNORM)) {
+        VkFormat sf = (t->vf == VK_FORMAT_B8G8R8A8_UNORM) ? VK_FORMAT_B8G8R8A8_SRGB : VK_FORMAT_R8G8B8A8_SRGB;
+        if (format_ok(sf, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) {
+            ii.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+            t->vf_srgb = sf;
+        }
+    }
+#endif
     if (vkCreateImage(V.dev, &ii, NULL, &t->img)) return -1;
     VkMemoryRequirements mr; vkGetImageMemoryRequirements(V.dev, t->img, &mr);
     int32_t ty = type_memoire(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -2066,6 +2084,13 @@ static int cible_creer(cible *t)
                                  .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = t->vf,
                                  .subresourceRange = { t->aspect, 0, 1, 0, 1 } };
     if (vkCreateImageView(V.dev, &vi, NULL, &t->vue)) { cible_liberer(t); return -1; }
+#ifndef __PS4__
+    if (t->vf_srgb != VK_FORMAT_UNDEFINED) {
+        VkImageViewCreateInfo vis = vi;
+        vis.format = t->vf_srgb;
+        if (vkCreateImageView(V.dev, &vis, NULL, &t->vue_srgb)) t->vue_srgb = VK_NULL_HANDLE;
+    }
+#endif
     t->vue_prof = t->vue;
     if (t->prof && (t->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) {      /* attachement de profondeur : aspect profondeur seul */
         vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -2209,7 +2234,7 @@ static int ps4_clear_stencil(uint32_t n, const int32_t *rects, uint32_t referenc
     cible *t = &V.c[V.rt];
     VkPipeline pipe = pipeline_pour(t->vf, V.c[V.ds].vf);
     if (!pipe) return 0;
-    rendu_ouvrir_st(V.rt, V.ds, 1);
+    rendu_ouvrir_st(V.rt, V.ds, 1, 0);
     vkCmdBindPipeline(CB, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdSetStencilReference(CB, VK_STENCIL_FACE_FRONT_AND_BACK, reference & 255);
     VkViewport vp = {0, 0, (float)t->w, (float)t->h, 0, 1};
@@ -2522,6 +2547,9 @@ static struct {
     VkSampler samp;
     VkPipeline pipe;
     VkPipeline cursor_pipe;
+    VkBuffer gamma_buf;
+    VkDeviceMemory gamma_mem;
+    float *gamma_ptr;
     uint32_t ds_cur;
 } P4;
 
@@ -2564,17 +2592,36 @@ static int ps4_swapchain_init(void) {
         vkCreateImageView(V.dev, &vi, NULL, &P4.views[i]);
         P4.fbs[i] = ps4_get_fb(P4.rp, P4.views[i], VK_NULL_HANDLE, 1920, 1080);
     }
-    VkDescriptorSetLayoutBinding b = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL };
-    VkDescriptorSetLayoutCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b };
+    VkDescriptorSetLayoutBinding b[2] = {
+        { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+        { 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+    };
+    VkDescriptorSetLayoutCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 2, .pBindings = b };
     if ((r = vkCreateDescriptorSetLayout(V.dev, &dci, NULL, &P4.dsl))) { LOG("[PS4-SC] dsl failed (%d)", (int)r); return 0; }
     VkPipelineLayoutCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &P4.dsl };
     if ((r = vkCreatePipelineLayout(V.dev, &pci, NULL, &P4.pl))) { LOG("[PS4-SC] pl failed (%d)", (int)r); return 0; }
-    VkDescriptorPoolSize psz = { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 };
-    VkDescriptorPoolCreateInfo dpci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4, .poolSizeCount = 1, .pPoolSizes = &psz };
+    VkDescriptorPoolSize psz[2] = {
+        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4 },
+    };
+    VkDescriptorPoolCreateInfo dpci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4, .poolSizeCount = 2, .pPoolSizes = psz };
     if ((r = vkCreateDescriptorPool(V.dev, &dpci, NULL, &P4.dp))) { LOG("[PS4-SC] dp failed (%d)", (int)r); return 0; }
     VkDescriptorSetLayout dsls[4] = { P4.dsl, P4.dsl, P4.dsl, P4.dsl };
     VkDescriptorSetAllocateInfo dsai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = P4.dp, .descriptorSetCount = 4, .pSetLayouts = dsls };
     if ((r = vkAllocateDescriptorSets(V.dev, &dsai, P4.ds))) { LOG("[PS4-SC] ds failed (%d)", (int)r); return 0; }
+    {
+        VkBufferCreateInfo gbi = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 256, .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT };
+        if (vkCreateBuffer(V.dev, &gbi, NULL, &P4.gamma_buf) == VK_SUCCESS) {
+            VkMemoryRequirements gmr; vkGetBufferMemoryRequirements(V.dev, P4.gamma_buf, &gmr);
+            int32_t gt = type_memoire(gmr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            VkMemoryAllocateInfo gai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = gmr.size, .memoryTypeIndex = (uint32_t)(gt >= 0 ? gt : 0) };
+            if (vkAllocateMemory(V.dev, &gai, NULL, &P4.gamma_mem) == VK_SUCCESS &&
+                vkBindBufferMemory(V.dev, P4.gamma_buf, P4.gamma_mem, 0) == VK_SUCCESS &&
+                vkMapMemory(V.dev, P4.gamma_mem, 0, 256, 0, (void **)&P4.gamma_ptr) == VK_SUCCESS) {
+                P4.gamma_ptr[0] = 0.68f; P4.gamma_ptr[1] = 0.0f; P4.gamma_ptr[2] = 0.0f; P4.gamma_ptr[3] = 0.0f;
+            }
+        }
+    }
     VkSamplerCreateInfo smi = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
@@ -2836,13 +2883,18 @@ static int ps4_swapchain_present(int id) {
     g_ps4_wd_phase = "ps4_swapchain_blit";
     g_ps4_perf.acquire_us += sceKernelGetProcessTime() - acquire_start;
     if (r || img_idx >= P4.nimg) return soumettre();
+    extern volatile float g_ps4_gamma_exp;
+    if (P4.gamma_ptr) P4.gamma_ptr[0] = g_ps4_gamma_exp;
     VkDescriptorSet dset = P4.ds[(P4.ds_cur++) & 3u];
     VkDescriptorImageInfo ii = { P4.samp, V.c[id].vue, VK_IMAGE_LAYOUT_GENERAL };
-    VkWriteDescriptorSet w = {
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 0,
-        .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii
+    VkDescriptorBufferInfo gbi = { P4.gamma_buf, 0, 16 };
+    VkWriteDescriptorSet w[2] = {
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 0,
+          .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = dset, .dstBinding = 1,
+          .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &gbi },
     };
-    vkUpdateDescriptorSets(V.dev, 1, &w, 0, NULL);
+    vkUpdateDescriptorSets(V.dev, 2, w, 0, NULL);
     cb_ouvrir();
     rendu_fermer();
     barriere();
@@ -3694,6 +3746,24 @@ static void decoder_bc(int conv, const uint8_t *src, uint32_t w, uint32_t h, uin
 /* formats non compressés → RGBA8 (repli et vidages) ; 0 si fait */
 static int pixels_rgba(uint32_t f, const uint8_t *s, size_t n, uint8_t *o)
 {
+    if (f == 50u) { /* D3DFMT_L8 fast-path (Bink Y/Cb/Cr planes & luminance maps) */
+        uint32_t *o32 = (uint32_t *)o;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t v = s[i];
+            o32[i] = 0xFF000000u | (v << 16) | (v << 8) | v;
+        }
+        return 0;
+    }
+    if (f == 21u || f == 22u) { /* D3DFMT_A8R8G8B8 / X8R8G8B8 fast-path */
+        const uint32_t *s32 = (const uint32_t *)s;
+        uint32_t *o32 = (uint32_t *)o;
+        uint32_t amask = (f == 22u) ? 0xFF000000u : 0u;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t px = s32[i];
+            o32[i] = ((px & 0xFF00FF00u) | ((px & 0x00FF0000u) >> 16) | ((px & 0x000000FFu) << 16)) | amask;
+        }
+        return 0;
+    }
     for (size_t i = 0; i < n; i++, o += 4) {
         uint32_t v;
         switch (f) {
@@ -3887,8 +3957,17 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
             n += (ft.conv ? (VkDeviceSize)lw * lh * ld * 4 : taille_niveau(fmt, lw, lh, ld)) + 16;
         }
         n *= faces;
+#ifdef __PS4__
+        extern uint32_t vk_ps4_sc2_upload_tiles_size(VkImage);
+        extern bool vk_ps4_sc2_upload_tiles(VkCommandBuffer, VkImage, const uint8_t *, uint8_t *, uint32_t);
+        uint32_t ps4_tile_bytes = (niveaux == 1 && faces == 1) ? vk_ps4_sc2_upload_tiles_size(t->img) : 0u;
+        if (n + ps4_tile_bytes + 4096 > ANNEAU_TAILLE) ps4_tile_bytes = 0u;
+        if (n > ANNEAU_TAILLE - 4096) { R.n_tex_ko++; goto fin; }
+        if (R.pos + n + ps4_tile_bytes + 512 > ANNEAU_FIN) { V.n_soum_anneau_tex++; soumettre(); }
+#else
         if (n > ANNEAU_TAILLE / 2) { R.n_tex_ko++; goto fin; }
         if (R.pos + n + 256 > ANNEAU_FIN) { V.n_soum_anneau_tex++; soumettre(); }   /* passe 10r (v13) : sa moitié est pleine */
+#endif
         VkBufferImageCopy rg[6 * 16];
         uint32_t nrg = 0;
         int ok = 1;
@@ -3944,9 +4023,8 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
         if (ok) {
 #ifdef __PS4__
             VkDeviceSize packed_offset = ~(VkDeviceSize)0;
-            if (nrg == 1 && (uint64_t)w * h == 65536 && !((w | h) & 7u))
-                packed_offset = anneau(NULL, (VkDeviceSize)w * h * 4, 256);
-            extern bool vk_ps4_sc2_upload_tiles(VkCommandBuffer, VkImage, const uint8_t *, uint8_t *);
+            if (nrg == 1 && ps4_tile_bytes > 0u)
+                packed_offset = anneau(NULL, (VkDeviceSize)ps4_tile_bytes, 256);
             int done_inline = 0;
             if (packed_offset != ~(VkDeviceSize)0) {
                 /* TileDMA emits a single compact DMA packet (never overflows PM4),
@@ -3954,7 +4032,7 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
                 cb_ouvrir(); rendu_fermer(); barriere();
                 chrono_segment(CH_TELEVERSEMENT, -1);
                 if (vk_ps4_sc2_upload_tiles(CB, t->img, R.anneau_ptr + rg[0].bufferOffset,
-                                            R.anneau_ptr + packed_offset)) {
+                                            R.anneau_ptr + packed_offset, ps4_tile_bytes)) {
                     ++g_ps4_perf.packed_uploads;
                     barriere();
                     chrono_segment(CH_HORS_PASSE, -1);
@@ -5104,7 +5182,8 @@ int d3dv_dessiner(const d3dv_dessin *d)
 #endif
     cle_pipe k; memset(&k, 0, sizeof k);
     k.prof = prof;
-    k.vs = d->vs; k.ps = d->ps; k.topo = d->topo; k.cf = t->vf; k.nattr = d->nattr; k.nflux = d->nflux;
+    int use_srgb = (d->srgb_write && t->vue_srgb != VK_NULL_HANDLE);
+    k.vs = d->vs; k.ps = d->ps; k.topo = d->topo; k.cf = use_srgb ? t->vf_srgb : t->vf; k.nattr = d->nattr; k.nflux = d->nflux;
     if (d->topo == 6) R.n_fan++;             /* passe 7u : D3DPT_TRIANGLEFAN → VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN */
     for (uint32_t i = 0; i < d->nattr; i++) { k.attr[i].loc = d->attr[i].loc; k.attr[i].flux = d->attr[i].flux;
                                               k.attr[i].vkfmt = d->attr[i].vkfmt; k.attr[i].offset = d->attr[i].offset; }
@@ -5204,7 +5283,7 @@ int d3dv_dessiner(const d3dv_dessin *d)
     VkPipeline p = pipeline5(&k);
     if (dbg_st) LOG("[PS4-DBG] 2: pipeline5 -> %p, calling rendu_ouvrir_st(rt=%d ds=%d sa=%u)", (void *)p, V.rt, ds, k.sa);
     if (!p) { R.n_refus_pipe++; goto fin; }
-    rendu_ouvrir_st(V.rt, ds, (int)k.sa);
+    rendu_ouvrir_st(V.rt, ds, (int)k.sa, use_srgb);
     if (dbg_st) LOG("[PS4-DBG] 3: calling vkCmdBindPipeline + SetStencilRef(%p)", (void *)vkCmdSetStencilReference);
 #ifdef __PS4__
     int same_pipeline = p == ps4_scene_pipeline;

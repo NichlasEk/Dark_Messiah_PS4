@@ -477,7 +477,12 @@ uint32_t recomp_heap_size(const RecompCpu *cpu, uint32_t addr) {
 /* --------------------------------------------------------------------------
  * Fast dispatch cache + call ring
  * -------------------------------------------------------------------------- */
+#ifdef __PS4__
+/* PS4 Jaguar has a 2 MB L2 cache; keep dispatch cache at 512 KB (32K * 16B) so it stays L2-resident. */
+#define DISPATCH_CACHE_BITS 15
+#else
 #define DISPATCH_CACHE_BITS 19
+#endif
 #define DISPATCH_CACHE_SIZE (1u << DISPATCH_CACHE_BITS)
 #define DISPATCH_CACHE_MASK (DISPATCH_CACHE_SIZE - 1u)
 
@@ -540,7 +545,21 @@ static void recomp_wayland_keepalive(void) {
 void recomp_call(RecompCpu *cpu, uint32_t addr) {
     if (__builtin_expect(cpu->halted, 0)) return;
     cpu->call_count++;
+#ifndef __PS4__
     if (__builtin_expect((cpu->call_count & 0xFFFFFu) == 0u, 0)) recomp_wayland_keepalive();
+#endif
+
+    if (__builtin_expect(addr < 0xF0000000u, 1)) {
+#ifndef __PS4__
+        g_call_ring[g_call_ring_pos++ & (CALL_RING_SIZE - 1u)] = addr;
+#endif
+        RecompLiftedFn fn = lookup_lifted_fn(addr);
+        if (__builtin_expect(fn != NULL, 1)) {
+            fn(cpu, cpu->mem);
+            return;
+        }
+        goto unresolved;
+    }
 
     if (__builtin_expect(addr == RECOMP_RETURN_SENTINEL, 0)) return;
 
@@ -571,14 +590,7 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
         return;
     }
 
-    g_call_ring[g_call_ring_pos++ & (CALL_RING_SIZE - 1u)] = addr;
-
-    RecompLiftedFn fn = lookup_lifted_fn(addr);
-    if (fn) {
-        fn(cpu, cpu->mem);
-        return;
-    }
-
+unresolved:
     fprintf(stderr, "[recomp] UNRESOLVED CALL TARGET 0x%08x (esp=0x%08x, ret=0x%08x, eax=0x%08x, ecx=0x%08x, edx=0x%08x, calls=%llu)\n",
             addr, cpu->esp, mem_r32(cpu, cpu->esp), cpu->eax, cpu->ecx, cpu->edx, (unsigned long long)cpu->call_count);
     fprintf(stderr, "[recomp] Stack: +4=0x%08x +8=0x%08x +12=0x%08x +16=0x%08x +20=0x%08x +24=0x%08x\n",
