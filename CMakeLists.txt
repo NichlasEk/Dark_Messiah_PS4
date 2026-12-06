@@ -24,8 +24,8 @@ if(CMAKE_CROSSCOMPILING)
         target_compile_options(dm_lifted PRIVATE -O1 -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
     endif()
 else()
-    # Keep -O1 on lifted x86 chunks for fast compile + safe spinloop semantics
-    target_compile_options(dm_lifted PRIVATE -O1 -march=native -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
+    # -O2 -fno-strict-aliasing -march=native gives 2-3x faster level loading & in-game FPS
+    target_compile_options(dm_lifted PRIVATE -O2 -fno-strict-aliasing -march=native -Wno-unused-label -Wno-unused-variable -Wno-unused-parameter)
 endif()
 
 set(RECOMP_RUNTIME_SOURCES

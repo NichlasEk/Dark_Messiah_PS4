@@ -703,11 +703,15 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
         }
         size_t dplen = strlen(dir_prefix);
 
-        /* 1. Scan loose directory on disk */
+        /* 1. Scan loose directory on disk (case-insensitive on Linux via recomp_resolve_game_path) */
         char host_dir[1024];
-        const char *root = recomp_get_game_root();
-        if (dplen > 0) snprintf(host_dir, sizeof(host_dir), "%s/%s", root ? root : ".", dir_prefix);
-        else           snprintf(host_dir, sizeof(host_dir), "%s", root ? root : ".");
+        extern int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int for_write);
+        if (dplen > 0) {
+            recomp_resolve_game_path(dir_prefix, host_dir, sizeof(host_dir), 0);
+        } else {
+            const char *root = recomp_get_game_root();
+            snprintf(host_dir, sizeof(host_dir), "%s", root ? root : ".");
+        }
         DIR *d = opendir(host_dir);
         if (d) {
             struct dirent *de;

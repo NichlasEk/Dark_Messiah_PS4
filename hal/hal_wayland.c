@@ -303,6 +303,7 @@ static void pump_sdl_events(void) {
                 int dn = (ev.type == SDL_KEYDOWN);
                 if (dn && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && g_rel_mouse) {
                     SDL_SetRelativeMouseMode(SDL_FALSE);
+                    SDL_ShowCursor(SDL_ENABLE);
                     g_rel_mouse = 0;
                 }
                 uint32_t vk = sdl_scancode_to_vk(ev.key.keysym.scancode);
@@ -425,6 +426,11 @@ int hal_sc2_is_live_window(void) {
 }
 
 void hal_sc2_get_cursor(int *x, int *y) {
+    if (g_rel_mouse && (SDL_GetTicks() - g_last_setcursor_ms) > 250u) {
+        SDL_SetRelativeMouseMode(SDL_FALSE);
+        SDL_ShowCursor(SDL_ENABLE);
+        g_rel_mouse = 0;
+    }
     if (x) *x = g_mouse_x;
     if (y) *y = g_mouse_y;
 }
@@ -480,6 +486,7 @@ void hal_get_mouse_pos(int *out_x, int *out_y) {
     pump_sdl_events();
     if (g_rel_mouse && (SDL_GetTicks() - g_last_setcursor_ms) > 250u) {
         SDL_SetRelativeMouseMode(SDL_FALSE);
+        SDL_ShowCursor(SDL_ENABLE);
         g_rel_mouse = 0;
     }
     if (out_x) *out_x = g_mouse_x;
