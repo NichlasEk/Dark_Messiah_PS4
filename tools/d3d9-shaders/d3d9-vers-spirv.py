@@ -55,8 +55,6 @@ class Traducteur:
     def __init__(self, code, ombres=()):
         self.ombres = set(ombres)  # 7v3 : slots lus en Dref (variante « ombres »)
         self.ps, self.ver, self.ins, self.com = sm.decoder(code)
-        if self.ver[0] < 2 and self.ps:
-            raise NonGere('SM1 PS')
         self.defs = {}           # c n → vec4 littéral
         self.defi, self.defb = {}, {}
         self.entrees = []        # VS : (reg, usage, idx) ; PS : (reg, usage, idx)
@@ -244,6 +242,11 @@ class Traducteur:
             self.ecrire(i.dst, e)
 
     def texld(self, i, S):
+        if self.ver[0] < 2 and len(i.srcs) == 0 and i.dst is not None:
+            sn = i.dst.num
+            self.samplers.setdefault(sn, 2)
+            self.ecrire(i.dst, f'texture(s{sn}, it{sn}.xy)')
+            return
         if i.name == 'texld':
             coord, smp = S[0], i.srcs[1]
         elif i.name == 'texldl':
@@ -337,17 +340,32 @@ class Traducteur:
                     raise NonGere('varying d’entrée hors table')
                 vus.add(sl)
                 tete.append(f'layout(location = {sl}) in vec4 v{reg};')
-            for n in self.entrees_t:
+            t_list = list(self.entrees_t)
+            if self.ver[0] < 2:
+                t_used = sorted(self.regs_utilises(sm.ADDR) | {i.dst.num for i in self.ins if i.dst is not None and i.dst.type == sm.ADDR})
+                for n in t_used:
+                    if n not in t_list:
+                        t_list.append(n)
+            for n in t_list:
                 if 2 + n in vus:
                     raise NonGere('varying t en double')
                 vus.add(2 + n)
-                tete.append(f'layout(location = {2 + n}) in vec4 t{n};')
+                if self.ver[0] < 2:
+                    tete.append(f'layout(location = {2 + n}) in vec4 it{n};')
+                else:
+                    tete.append(f'layout(location = {2 + n}) in vec4 t{n};')
             couts = sorted({i.dst.num for i in self.ins if i.dst is not None and i.dst.type == sm.COLOROUT})
+            if self.ver[0] < 2 and 0 not in couts:
+                couts = [0] + couts
+                self.temps.add(0)
             for k in couts:
                 tete.append(f'layout(location = {k}) out vec4 oC{k};')
             if any(i.dst is not None and i.dst.type == sm.MISC for i in self.ins) or 'vPos' in ' '.join(self.lignes):
                 pass
             corps.append('    vec4 vPos = vec4(gl_FragCoord.xy - 0.5, 0.0, 0.0); float vFace = gl_FrontFacing ? 1.0 : -1.0;')
+            if self.ver[0] < 2:
+                for n in t_list:
+                    corps.append(f'    vec4 t{n} = it{n};')
             for k in couts:
                 corps.append(f'    oC{k} = vec4(0.0);')
         else:
@@ -378,6 +396,8 @@ class Traducteur:
             corps.append(f'    vec4 r{t} = vec4(0.0);')
         fin = []
         if self.ps:
+            if self.ver[0] < 2:
+                fin.append('    oC0 = r0;')
             fin.append('    if (pc.at.x > 0.5) {')
             fin.append('        float a = oC0.a, r = pc.at.z; int f = int(pc.at.y);')
             fin.append('        bool ok = f == 1 ? false : f == 2 ? a < r : f == 3 ? a == r : f == 4 ? a <= r : f == 5 ? a > r : f == 6 ? a != r : f == 7 ? a >= r : true;')

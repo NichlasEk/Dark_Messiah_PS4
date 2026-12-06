@@ -922,7 +922,48 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         return;
     }
     if (strcmp(name, "SetEndOfFile") == 0) { stdcall_ret(cpu, 1, 1); return; }
-    if (strcmp(name, "DeleteFileA") == 0) { stdcall_ret(cpu, 1, 1); return; }
+    if (strcmp(name, "DeleteFileA") == 0) {
+        uint32_t p = arg32(cpu, 0);
+        if (p) {
+            char hp[1024];
+            recomp_resolve_game_path((const char *)(cpu->mem + p), hp, sizeof(hp), 1);
+            remove(hp);
+        }
+        stdcall_ret(cpu, 1, 1);
+        return;
+    }
+    if (strcmp(name, "MoveFileA") == 0 || strcmp(name, "MoveFileExA") == 0) {
+        int is_ex = (name[8] == 'E');
+        uint32_t ps = arg32(cpu, 0), pd = arg32(cpu, 1);
+        int ok = 0;
+        if (ps && pd) {
+            char hs[1024], hd[1024];
+            recomp_resolve_game_path((const char *)(cpu->mem + ps), hs, sizeof(hs), 0);
+            recomp_resolve_game_path((const char *)(cpu->mem + pd), hd, sizeof(hd), 1);
+            ok = (rename(hs, hd) == 0);
+        }
+        stdcall_ret(cpu, is_ex ? 3 : 2, ok ? 1u : 0u);
+        return;
+    }
+    if (strcmp(name, "CopyFileA") == 0) {
+        uint32_t ps = arg32(cpu, 0), pd = arg32(cpu, 1);
+        int ok = 0;
+        if (ps && pd) {
+            char hs[1024], hd[1024];
+            recomp_resolve_game_path((const char *)(cpu->mem + ps), hs, sizeof(hs), 0);
+            recomp_resolve_game_path((const char *)(cpu->mem + pd), hd, sizeof(hd), 1);
+            FILE *fi = fopen(hs, "rb"), *fo = fi ? fopen(hd, "wb") : NULL;
+            if (fi && fo) {
+                char buf[4096]; size_t n;
+                while ((n = fread(buf, 1, sizeof(buf), fi)) > 0) fwrite(buf, 1, n, fo);
+                ok = 1;
+            }
+            if (fo) fclose(fo);
+            if (fi) fclose(fi);
+        }
+        stdcall_ret(cpu, 3, ok ? 1u : 0u);
+        return;
+    }
     if (strcmp(name, "CloseHandle") == 0) {
         uint32_t h = arg32(cpu, 0);
         if (h >= FILE_HANDLE_BASE && h < FILE_HANDLE_BASE + MAX_OPEN_FILES) {
