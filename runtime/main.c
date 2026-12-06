@@ -114,7 +114,11 @@ int main(int argc, char **argv) {
     const char *root_dir = "data/Dark Messiah Might and Magic Single Player";
 #endif
     const char *screenshot = NULL;
+#ifdef __PS4__
+    const char *game_args = "-game mm -sw -w 1280 -h 720 +mat_disable_bloom 1";
+#else
     const char *game_args = "-game mm -sw -w 1280 -h 720";
+#endif
     int headless = 0;
     int max_frames = 0;
 
