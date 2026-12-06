@@ -1734,7 +1734,19 @@ extern void recomp_files_unlock(void);
     }
     if (strcmp(name, "GetTextMetricsA") == 0) {
         uint32_t tm = sc_arg32(cpu, 1);
-        if (tm) { memset(cpu->mem + tm, 0, 56); mem_w32(cpu, tm, 14); mem_w32(cpu, tm + 20, 8); }
+        if (tm) {
+            memset(cpu->mem + tm, 0, 56);
+            mem_w32(cpu, tm + 0u, 16u);  /* tmHeight */
+            mem_w32(cpu, tm + 4u, 13u);  /* tmAscent */
+            mem_w32(cpu, tm + 8u, 3u);   /* tmDescent */
+            mem_w32(cpu, tm + 20u, 8u);  /* tmAveCharWidth */
+            mem_w32(cpu, tm + 24u, 12u); /* tmMaxCharWidth */
+            mem_w32(cpu, tm + 28u, 400u);/* tmWeight */
+            cpu->mem[tm + 49u] = 32;     /* tmFirstChar */
+            cpu->mem[tm + 50u] = 126;    /* tmLastChar */
+            cpu->mem[tm + 51u] = '?';    /* tmDefaultChar */
+            cpu->mem[tm + 52u] = ' ';    /* tmBreakChar */
+        }
         sc_stdcall_ret(cpu, 2, 1);
         return 1;
     }

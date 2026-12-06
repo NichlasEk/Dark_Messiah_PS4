@@ -564,6 +564,14 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
 
     fprintf(stderr, "[recomp] UNRESOLVED CALL TARGET 0x%08x (esp=0x%08x, ret=0x%08x, eax=0x%08x, ecx=0x%08x, edx=0x%08x, calls=%llu)\n",
             addr, cpu->esp, mem_r32(cpu, cpu->esp), cpu->eax, cpu->ecx, cpu->edx, (unsigned long long)cpu->call_count);
+    fprintf(stderr, "[recomp] Stack: +4=0x%08x +8=0x%08x +12=0x%08x +16=0x%08x +20=0x%08x +24=0x%08x\n",
+            mem_r32(cpu, cpu->esp + 4u), mem_r32(cpu, cpu->esp + 8u), mem_r32(cpu, cpu->esp + 12u),
+            mem_r32(cpu, cpu->esp + 16u), mem_r32(cpu, cpu->esp + 20u), mem_r32(cpu, cpu->esp + 24u));
+    if (cpu->eax >= 0x1000u && cpu->eax < 0x7FFF0000u) {
+        fprintf(stderr, "[recomp] [eax]: +0=0x%08x +4=0x%08x +8=0x%08x +12=0x%08x\n",
+                mem_r32(cpu, cpu->eax), mem_r32(cpu, cpu->eax + 4u),
+                mem_r32(cpu, cpu->eax + 8u), mem_r32(cpu, cpu->eax + 12u));
+    }
     recomp_dump_call_ring();
     cpu->halted = 1;
     cpu->exit_code = 2;

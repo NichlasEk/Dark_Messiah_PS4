@@ -133,8 +133,8 @@ static const uint8_t k_font8x8[95][8] = {
 };
 
 /* GDI DIBSection + Memory DC tracking for VGUI ExtTextOutW/A & TextOutA/W */
-#define DM_MAX_DIBS 128
-#define DM_MAX_DCS  128
+#define DM_MAX_DIBS 2048
+#define DM_MAX_DCS  2048
 
 typedef struct {
     uint32_t handle;
