@@ -3574,6 +3574,7 @@ static int vk_tex(uint32_t f, fmt_tex *o)
     case 31: o->vf = VK_FORMAT_A2B10G10R10_UNORM_PACK32; return 0;                  /* A2B10G10R10 */
     case 34: o->vf = VK_FORMAT_R16G16_UNORM; return 0;                              /* G16R16 */
     case 36: o->bpp = 8; o->vf = VK_FORMAT_R16G16B16A16_UNORM; return 0;            /* A16B16G16R16 */
+    case 63: o->vf = VK_FORMAT_R8G8B8A8_SNORM; return 0;                            /* Q8W8V8U8 */
     case 111: o->vf = VK_FORMAT_R16_SFLOAT; return 0;
     case 112: o->vf = VK_FORMAT_R16G16_SFLOAT; return 0;
     case 113: o->vf = VK_FORMAT_R16G16B16A16_SFLOAT; return 0;

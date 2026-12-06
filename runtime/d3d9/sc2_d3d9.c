@@ -2100,7 +2100,57 @@ static void journal_vsc(CPU *c, const uint32_t *a)
         for (uint32_t i = 0; i < A(2) * (mots); i++) wr32(A(1) + 4 * i, A(0) * (mots) + i < (cap) ? D.tab[A(0) * (mots) + i] : 0); return 0; }
 CONSTS(VertexShaderConstantF, vsf, 4, 1024, gen_vs, g_cvs, 0u, 4u) CONSTS(VertexShaderConstantI, vsi, 4, 64, gen_vs, g_cvs, 4096u, 4u)
 CONSTS(VertexShaderConstantB, vsb, 1, 16, gen_vs, g_cvs, 4352u, 16u)
-CONSTS(PixelShaderConstantF, psf, 4, 896, gen_ps, g_cps, 0u, 4u) CONSTS(PixelShaderConstantI, psi, 4, 64, gen_ps, g_cps, 4096u, 4u)
+/* Source Engine HDR auto-exposure (c31.x = linear tonemap scale) can produce NaN when
+ * D3D9 occlusion queries return D3DERR_NOTAVAILABLE; sanitize NaN/Inf in PixelShaderConstantF
+ * so 3D pixel shaders (which all multiply by c31.x) do not collapse to black. */
+static uint32_t v_SetPixelShaderConstantF(CPU *c, uint32_t s, const uint32_t *a)
+{
+    (void)c; (void)s;
+    int change = 0;
+    for (uint32_t i = 0; i < A(2) * 4u; i++) {
+        uint32_t idx = A(0) * 4u + i;
+        if (idx < 896u) {
+            uint32_t v = rd32(A(1) + 4u * i);
+            if ((v & 0x7F800000u) == 0x7F800000u) {
+                static int logged_nan = 0;
+                if (logged_nan < 5) {
+                    logged_nan++;
+                    fprintf(stderr, "[d3d9] Sanitized NaN/Inf in PS constant c%u.%c (raw=0x%08x -> %s)\n",
+                            idx / 4u, "xyzw"[idx & 3u], v, (idx == 31u * 4u) ? "1.0" : "0.0");
+                }
+                v = (idx == 31u * 4u) ? 0x3F800000u : 0x00000000u;
+            } else if (idx == 31u * 4u) {
+                float fv; memcpy(&fv, &v, 4);
+                static float last_c31 = -999.f;
+                static int c31_logs = 0;
+                if (c31_logs < 25 && (fv < 0.25f || fv > 4.0f || fv - last_c31 > 0.15f || last_c31 - fv > 0.15f)) {
+                    c31_logs++;
+                    last_c31 = fv;
+                    fprintf(stderr, "[d3d9] PS c31.x (tonemap_scale) = %.5f (raw=0x%08x)\n", fv, v);
+                    fflush(stderr);
+                }
+                if (fv < 0.25f) {
+                    v = 0x3F800000u; /* 1.0f: prevent HDR auto-exposure collapse to black */
+                }
+            }
+            if (D.psf[idx] != v) {
+                D.psf[idx] = v;
+                change = 1;
+                memcpy(g_cps + 4u * idx, &v, 4);
+            }
+        }
+    }
+    if (change) D.gen_ps++;
+    return 0;
+}
+static uint32_t v_GetPixelShaderConstantF(CPU *c, uint32_t s, const uint32_t *a)
+{
+    (void)c; (void)s;
+    for (uint32_t i = 0; i < A(2) * 4u; i++)
+        wr32(A(1) + 4u * i, A(0) * 4u + i < 896u ? D.psf[A(0) * 4u + i] : 0);
+    return 0;
+}
+CONSTS(PixelShaderConstantI, psi, 4, 64, gen_ps, g_cps, 4096u, 4u)
 CONSTS(PixelShaderConstantB, psb, 1, 16, gen_ps, g_cps, 4352u, 16u)
 static uint32_t v_SetStreamSource(CPU *c, uint32_t s, const uint32_t *a)
 { (void)c; (void)s; if (A(0) < 16) { D.stream[A(0)][0] = A(1); D.stream[A(0)][1] = A(2); D.stream[A(0)][2] = A(3); } return 0; }

@@ -29,6 +29,8 @@ static int g_quit = 0;
 
 static int g_mouse_x = 640;
 static int g_mouse_y = 360;
+static int g_rel_mouse = 0;
+static uint32_t g_last_setcursor_ms = 0;
 static int32_t g_mouse_dx = 0;
 static int32_t g_mouse_dy = 0;
 static uint8_t g_mouse_btn[4] = {0};
@@ -299,28 +301,41 @@ static void pump_sdl_events(void) {
             case SDL_KEYDOWN:
             case SDL_KEYUP: {
                 int dn = (ev.type == SDL_KEYDOWN);
+                if (dn && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && g_rel_mouse) {
+                    SDL_SetRelativeMouseMode(SDL_FALSE);
+                    g_rel_mouse = 0;
+                }
                 uint32_t vk = sdl_scancode_to_vk(ev.key.keysym.scancode);
                 if (vk) push_win32_key(vk, dn);
                 break;
             }
             case SDL_MOUSEMOTION: {
-                /* Wayland HiDPI-safe scaling using logical SDL_GetWindowSize */
-                g_mouse_x = (ev.motion.x * g_width) / lw;
-                g_mouse_y = (ev.motion.y * g_height) / lh;
-                if (g_mouse_x < 0) g_mouse_x = 0; if (g_mouse_x >= g_width) g_mouse_x = g_width - 1;
-                if (g_mouse_y < 0) g_mouse_y = 0; if (g_mouse_y >= g_height) g_mouse_y = g_height - 1;
+                if (g_rel_mouse) {
+                    /* FPS relative mouselook: accumulate hardware deltas onto virtual cursor
+                     * so Source Engine's GetCursorPos() - SetCursorPos(center) gets exact 1:1 delta. */
+                    g_mouse_x += ev.motion.xrel;
+                    g_mouse_y += ev.motion.yrel;
+                } else {
+                    /* Menu absolute cursor: Wayland HiDPI-safe scaling using logical SDL_GetWindowSize */
+                    g_mouse_x = (ev.motion.x * g_width) / lw;
+                    g_mouse_y = (ev.motion.y * g_height) / lh;
+                    if (g_mouse_x < 0) g_mouse_x = 0; if (g_mouse_x >= g_width) g_mouse_x = g_width - 1;
+                    if (g_mouse_y < 0) g_mouse_y = 0; if (g_mouse_y >= g_height) g_mouse_y = g_height - 1;
+                }
                 g_mouse_dx += ev.motion.xrel;
                 g_mouse_dy += ev.motion.yrel;
                 uint32_t mk = (g_mouse_btn[0] ? 1u : 0u) | (g_mouse_btn[1] ? 2u : 0u) | (g_mouse_btn[2] ? 16u : 0u);
-                recomp_post_win32_msg(0, 0x0200u, mk, ((uint32_t)g_mouse_y << 16) | (uint32_t)g_mouse_x);
+                recomp_post_win32_msg(0, 0x0200u, mk, ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF));
                 break;
             }
             case SDL_MOUSEBUTTONDOWN:
             case SDL_MOUSEBUTTONUP: {
                 int dn = (ev.type == SDL_MOUSEBUTTONDOWN);
                 uint8_t v = dn ? 0x80u : 0x00u;
-                g_mouse_x = (ev.button.x * g_width) / lw;
-                g_mouse_y = (ev.button.y * g_height) / lh;
+                if (!g_rel_mouse) {
+                    g_mouse_x = (ev.button.x * g_width) / lw;
+                    g_mouse_y = (ev.button.y * g_height) / lh;
+                }
                 uint32_t lp = ((uint32_t)(g_mouse_y & 0xFFFF) << 16) | (uint32_t)(g_mouse_x & 0xFFFF);
                 if (ev.button.button == SDL_BUTTON_LEFT) {
                     g_mouse_btn[0] = v;
@@ -463,10 +478,25 @@ int hal_pop_win32_key(uint32_t *out_vk, int *out_down, int remove) {
 uint32_t hal_get_time_ms(void) { return SDL_GetTicks(); }
 void hal_get_mouse_pos(int *out_x, int *out_y) {
     pump_sdl_events();
+    if (g_rel_mouse && (SDL_GetTicks() - g_last_setcursor_ms) > 250u) {
+        SDL_SetRelativeMouseMode(SDL_FALSE);
+        g_rel_mouse = 0;
+    }
     if (out_x) *out_x = g_mouse_x;
     if (out_y) *out_y = g_mouse_y;
 }
-void hal_set_mouse_pos(int x, int y) { g_mouse_x = x; g_mouse_y = y; }
+void hal_set_mouse_pos(int x, int y) {
+    g_mouse_x = x;
+    g_mouse_y = y;
+    int cx = g_width / 2, cy = g_height / 2;
+    if (!g_headless && g_win && x >= cx - 8 && x <= cx + 8 && y >= cy - 8 && y <= cy + 8) {
+        g_last_setcursor_ms = SDL_GetTicks();
+        if (!g_rel_mouse) {
+            SDL_SetRelativeMouseMode(SDL_TRUE);
+            g_rel_mouse = 1;
+        }
+    }
+}
 int  hal_get_vk_down(uint32_t vk) { return (vk < 256) ? (int)g_vk_state[vk] : 0; }
 int  hal_quit_requested(void) { pump_sdl_events(); return g_quit; }
 

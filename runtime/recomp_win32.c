@@ -13,6 +13,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 extern const char *recomp_import_dll(uint32_t idx);
 extern const char *recomp_import_name(uint32_t idx);
@@ -103,6 +104,13 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
         }
     }
 #endif
+    /* Fast-path: check exact case direct path before walking directories with opendir() */
+    if (rel[0]) {
+        snprintf(out, out_sz, "%s/%s", root, rel);
+        if (access(out, F_OK) == 0) {
+            return 0;
+        }
+    }
     snprintf(out, out_sz, "%s", root);
     char *tok_save = NULL;
     char rel_copy[512];
@@ -113,13 +121,22 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
             comp = strtok_r(NULL, "/", &tok_save);
             continue;
         }
+        size_t cur = strlen(out);
+        if (cur + 1 + strlen(comp) < out_sz) {
+            out[cur] = '/';
+            strcpy(out + cur + 1, comp);
+            if (access(out, F_OK) == 0) {
+                comp = strtok_r(NULL, "/", &tok_save);
+                continue;
+            }
+            out[cur] = '\0';
+        }
         DIR *d = opendir(out);
         int found = 0;
         if (d) {
             struct dirent *ent;
             while ((ent = readdir(d)) != NULL) {
                 if (strcasecmp(ent->d_name, comp) == 0) {
-                    size_t cur = strlen(out);
                     snprintf(out + cur, out_sz - cur, "/%s", ent->d_name);
                     found = 1;
                     break;
@@ -128,7 +145,6 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
             closedir(d);
         }
         if (!found) {
-            size_t cur = strlen(out);
             snprintf(out + cur, out_sz - cur, "/%s", comp);
             if (!for_write) {
                 /* Keep going in case caller checks stat */
