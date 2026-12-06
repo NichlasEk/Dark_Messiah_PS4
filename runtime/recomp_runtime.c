@@ -198,6 +198,10 @@ int recomp_load_pe(RecompCpu *cpu, const char *exe_path, uint32_t *out_entry) {
 }
 
 int recomp_load_pe_ex(RecompCpu *cpu, const char *exe_path, uint32_t override_base, uint32_t *out_entry) {
+    return recomp_load_pe_named(cpu, exe_path, NULL, override_base, out_entry);
+}
+
+int recomp_load_pe_named(RecompCpu *cpu, const char *exe_path, const char *mod_name, uint32_t override_base, uint32_t *out_entry) {
     FILE *f = fopen(exe_path, "rb");
     if (!f) {
         fprintf(stderr, "[recomp] Failed to open %s\n", exe_path);
@@ -299,8 +303,11 @@ int recomp_load_pe_ex(RecompCpu *cpu, const char *exe_path, uint32_t override_ba
     if (g_module_count < MAX_LOADED_MODULES) {
         RecompLoadedModule *m = &g_modules[g_module_count++];
         memset(m, 0, sizeof(*m));
-        const char *bn = strrchr(exe_path, '/');
-        bn = bn ? bn + 1 : exe_path;
+        const char *bn = mod_name;
+        if (!bn || !bn[0]) {
+            bn = strrchr(exe_path, '/');
+            bn = bn ? bn + 1 : exe_path;
+        }
         snprintf(m->name, sizeof(m->name), "%s", bn);
         m->base = image_base;
         m->size = size_of_image;
@@ -530,7 +537,12 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
 
     if (addr >= RECOMP_COM_TRAMPOLINE_BASE && addr < RECOMP_RETURN_SENTINEL) {
         uint32_t idx = (addr - RECOMP_COM_TRAMPOLINE_BASE) >> 2;
-        recomp_com_dispatch(cpu, idx);
+        if (idx >= 0x4000u) {
+            extern void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot);
+            recomp_dm_vtable_dispatch(cpu, idx - 0x4000u);
+        } else {
+            recomp_com_dispatch(cpu, idx);
+        }
         return;
     }
 

@@ -35,6 +35,7 @@ set(RECOMP_RUNTIME_SOURCES
     runtime/recomp_win32_sc.c
     runtime/recomp_com.c
     runtime/recomp_dm_shims.c
+    runtime/recomp_dm_steam.c
 )
 
 add_executable(dark_messiah_recomp

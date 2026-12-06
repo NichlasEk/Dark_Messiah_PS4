@@ -50,6 +50,10 @@ void recomp_set_game_root(const char *root) {
     }
 }
 
+const char *recomp_get_game_root(void) {
+    return g_game_root;
+}
+
 /* --------------------------------------------------------------------------
  * Case-insensitive path resolution inside g_game_root
  * -------------------------------------------------------------------------- */

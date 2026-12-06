@@ -89,6 +89,7 @@ void recomp_call(RecompCpu *cpu, uint32_t addr);
 void recomp_unimplemented(RecompCpu *cpu, uint32_t pc, const char *detail);
 int  recomp_load_pe(RecompCpu *cpu, const char *exe_path, uint32_t *out_entry);
 int  recomp_load_pe_ex(RecompCpu *cpu, const char *exe_path, uint32_t override_base, uint32_t *out_entry);
+int  recomp_load_pe_named(RecompCpu *cpu, const char *exe_path, const char *mod_name, uint32_t override_base, uint32_t *out_entry);
 uint32_t recomp_find_module_export(const char *dll, const char *name_or_ord);
 uint32_t recomp_find_export_by_base(uint32_t base, const char *name_or_ord);
 uint32_t recomp_find_module_base(const char *dll);

@@ -329,7 +329,7 @@ static void *sc_guest_thread_trampoline(void *arg) {
     tcpu.mem = a.mem;
     tcpu.mem_size = a.mem_size;
     tcpu.esp = a.stack_top;
-    tcpu.heap_cursor = 0x04000000u;
+    tcpu.heap_cursor = 0x26000000u;
     tcpu.fp_cw = 0x037Fu;
     tcpu.fs0 = 0xFFFFFFFFu;
     recomp_init_thread_teb(&tcpu);
@@ -366,7 +366,7 @@ void recomp_pump_win32_timers(RecompCpu *cpu) {
             uint32_t step = t->elapse ? t->elapse : 10u;
             t->next_ms = now + step;
             uint32_t cb = t->cb, hwnd = t->hwnd, id = t->id;
-            if (cb && cb < 0x10000000u) {
+            if (cb && cb < 0x40000000u) {
                 /* stdcall TIMERPROC(hwnd, WM_TIMER=0x0113, idEvent, dwTime) */
                 push32(cpu, now);
                 push32(cpu, id);
@@ -404,7 +404,7 @@ static void *mm_timer_thread(void *arg) {
     memset(&tcpu, 0, sizeof(tcpu));
     tcpu.mem = s->mem;
     tcpu.mem_size = s->mem_size;
-    tcpu.heap_cursor = 0x04000000u;
+    tcpu.heap_cursor = 0x26000000u;
     tcpu.fp_cw = 0x037Fu;
     tcpu.fs0 = 0xFFFFFFFFu;
     tcpu.esp = s->stack_top;
@@ -1603,7 +1603,7 @@ extern void recomp_files_unlock(void);
     if (strcmp(name, "CallWindowProcA") == 0) {
         uint32_t proc = sc_arg32(cpu, 0), hwnd = sc_arg32(cpu, 1), msg = sc_arg32(cpu, 2), wp = sc_arg32(cpu, 3), lp = sc_arg32(cpu, 4);
         uint32_t ret = 0;
-        if (proc && proc < 0x10000000u) {
+        if (proc && proc < 0x40000000u) {
             push32(cpu, lp); push32(cpu, wp); push32(cpu, msg); push32(cpu, hwnd);
             push32(cpu, RECOMP_RETURN_SENTINEL);
             recomp_call(cpu, proc);
@@ -1772,7 +1772,7 @@ extern void recomp_files_unlock(void);
         uint32_t delay = sc_arg32(cpu, 0), cb = sc_arg32(cpu, 2), user = sc_arg32(cpu, 3), flags = sc_arg32(cpu, 4);
         uint32_t tid = 0;
         /* Skip concurrent pthread for smackw32.dll (0x01100000..0x011FFFFF) — races with SmackDoFrame */
-        if (cb && cb < 0x10000000u && !(cb >= 0x01100000u && cb < 0x01200000u)) {
+        if (cb && cb < 0x40000000u && !(cb >= 0x01100000u && cb < 0x01200000u)) {
             pthread_mutex_lock(&g_mm_mtx);
             for (uint32_t i = 0; i < MAX_MM_TIMERS; ++i) {
                 if (!g_mm_timers[i].active) {

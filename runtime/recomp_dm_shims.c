@@ -193,8 +193,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         stdcall_ret(cpu, 2, 1u);
         return 1;
     }
-    if (strcmp(name, "ResumeThread") == 0 || strcmp(name, "SuspendThread") == 0) {
-        stdcall_ret(cpu, 1, 0u);
+    if (strcmp(name, "SuspendThread") == 0 || strcmp(name, "ResumeThread") == 0) {
+        /* Return 1 (previous suspend count) so Source's CAsyncFileSystem::Suspend()
+         * does not spin-wait for POSIX pthread suspension. */
+        stdcall_ret(cpu, 1, 1u);
         return 1;
     }
     if (strcmp(name, "SwitchToThread") == 0) {
@@ -315,6 +317,15 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
     }
     /* Steam.dll / steam_api.dll offline shims */
     if (strcasecmp(dll, "Steam.dll") == 0 || strcasecmp(dll, "steam_api.dll") == 0) {
+        if (strcmp(name, "_f") == 0) {
+            extern uint32_t recomp_dm_get_steam_interface(RecompCpu *cpu);
+            uint32_t ver_va = arg32(cpu, 0);
+            const char *ver = ver_va ? (const char *)(cpu->mem + ver_va) : "";
+            uint32_t iface = recomp_dm_get_steam_interface(cpu);
+            fprintf(stderr, "[steam-shim] Steam.dll!_f(\"%s\") -> 0x%08x\n", ver, iface);
+            cdecl_ret(cpu, iface);
+            return 1;
+        }
         fprintf(stderr, "[steam-shim] %s!%s(arg0=0x%08x, arg1=0x%08x)\n",
                 dll, name, arg32(cpu, 0), arg32(cpu, 1));
         if (strcmp(name, "SteamAPI_Init") == 0) {

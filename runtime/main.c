@@ -17,8 +17,8 @@ extern void recomp_rebind_all_imports(RecompCpu *cpu);
 extern uint32_t recomp_ensure_module_attached(RecompCpu *cpu, uint32_t base);
 
 #define RECOMP_ARENA_SIZE (0x7F000000u) /* ~2 GB flat 32-bit arena on Linux */
-#define RECOMP_STACK_TOP  0x04800000u   /* 8 MB stack above 0x00400000..0x02C80000 DLLs */
-#define RECOMP_HEAP_BASE  0x05000000u
+#define RECOMP_STACK_TOP  0x04800000u   /* 8 MB stack above 0x00400000..0x02DC0000 DLLs */
+#define RECOMP_HEAP_BASE  0x26000000u   /* Above native engine/server/client (0x20000000..0x245B5000) */
 
 int main(int argc, char **argv) {
     g_recomp_main_thread = pthread_self();
@@ -79,10 +79,14 @@ int main(int argc, char **argv) {
     /* 1. Load all mapped Dark Messiah DLLs at their deterministic relocated bases */
     for (uint32_t i = 0; i < DM_DLL_MAP_COUNT; ++i) {
         char full_path[1024];
-        snprintf(full_path, sizeof(full_path), "%s/%s", root_dir, g_dm_dll_map[i].rel_path);
+        const char *load_path = g_dm_dll_map[i].override_path;
+        if (!load_path) {
+            snprintf(full_path, sizeof(full_path), "%s/%s", root_dir, g_dm_dll_map[i].rel_path);
+            load_path = full_path;
+        }
         uint32_t entry = 0;
-        if (recomp_load_pe_ex(&cpu, full_path, g_dm_dll_map[i].base, &entry) != 0) {
-            fprintf(stderr, "[dm] Failed to load %s\n", full_path);
+        if (recomp_load_pe_named(&cpu, load_path, g_dm_dll_map[i].name, g_dm_dll_map[i].base, &entry) != 0) {
+            fprintf(stderr, "[dm] Failed to load %s\n", load_path);
             free(cpu.mem);
             hal_shutdown();
             return 1;

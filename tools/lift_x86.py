@@ -132,9 +132,9 @@ def load_pe(exe_path: Path, override_base=None):
         if is_code:
             code_ranges.append((base + va, base + va + len(data)))
 
-    # Apply base relocations if relocated
+    # Scan base relocations to seed C++ vtable/callback code targets (and apply fixups if relocated)
     reloc_targets = []
-    if base != orig_base and reloc_rva and reloc_sz:
+    if reloc_rva and reloc_sz:
         delta = (base - orig_base) & 0xFFFFFFFF
         pos = reloc_rva
         end = reloc_rva + reloc_sz
@@ -153,12 +153,16 @@ def load_pe(exe_path: Path, override_base=None):
                     if p + 4 <= len(image):
                         old_v = struct.unpack_from("<I", image, p)[0]
                         new_v = (old_v + delta) & 0xFFFFFFFF
-                        struct.pack_into("<I", image, p, new_v)
+                        if delta:
+                            struct.pack_into("<I", image, p, new_v)
                         if in_ranges(new_v, code_ranges):
                             reloc_targets.append(new_v)
                         reloc_cnt += 1
             pos += blk_sz
-        print(f"[lift] Relocated {exe_path.name}: 0x{orig_base:08x} -> 0x{base:08x} ({reloc_cnt} fixups, {len(reloc_targets)} code targets)")
+        if delta:
+            print(f"[lift] Relocated {exe_path.name}: 0x{orig_base:08x} -> 0x{base:08x} ({reloc_cnt} fixups, {len(reloc_targets)} code targets)")
+        else:
+            print(f"[lift] Native base {exe_path.name}: 0x{base:08x} ({reloc_cnt} relocs scanned, {len(reloc_targets)} code targets)")
 
     def read_cstr(rva):
         end = image.find(b"\x00", rva)
