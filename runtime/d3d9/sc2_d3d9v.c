@@ -2435,7 +2435,7 @@ static int rb_assurer(VkDeviceSize taille)   /* sous g_mu : tampon de relecture 
     }
     return 0;
 }
-static int relire(int id, uint8_t *rgba)   /* sous g_mu ; rgba = w*h*4 */
+static int relire_raw(int id)   /* sous g_mu ; copies backbuffer into V.rbmap without CPU swizzle */
 {
     cible *t = &V.c[id];
     if (t->prof || (t->vf != VK_FORMAT_B8G8R8A8_UNORM && t->vf != VK_FORMAT_R8G8B8A8_UNORM)) return -1;
@@ -2450,7 +2450,14 @@ static int relire(int id, uint8_t *rgba)   /* sous g_mu ; rgba = w*h*4 */
     VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
                            .dstAccessMask = VK_ACCESS_HOST_READ_BIT };
     vkCmdPipelineBarrier(CB, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    if (attendre_tout(AT_RELECTURE)) return -1;   /* passe 10r (v13) : soumet la copie, puis attend TOUTES les fences */
+    if (attendre_tout(AT_RELECTURE)) return -1;
+    V.n_lectures++;
+    return 0;
+}
+static int relire(int id, uint8_t *rgba)   /* sous g_mu ; rgba = w*h*4 */
+{
+    if (relire_raw(id)) return -1;
+    cible *t = &V.c[id];
     const uint32_t *s32 = (const uint32_t *)V.rbmap;
     uint32_t *d32 = (uint32_t *)rgba;
     size_t npix = (size_t)t->w * t->h;
@@ -2462,7 +2469,6 @@ static int relire(int id, uint8_t *rgba)   /* sous g_mu ; rgba = w*h*4 */
     } else {
         memcpy(d32, s32, npix * 4u);
     }
-    V.n_lectures++;
     return 0;
 }
 
@@ -3059,19 +3065,26 @@ int d3dv_present(int id, const char *chemin, double moy[3])
         g_ps4_wd_phase = "guest_after_present";
     }
 #else
+    extern void hal_sc2_submit_frame_bgra(const uint8_t *bgra, int w, int h) __attribute__((weak));
     int do_live_readback = 0;
     if (live) {
         static uint32_t s_last_live_ms = 0;
         uint32_t now_ms = hal_get_time_ms ? hal_get_time_ms() : 0u;
         /* During loading screen (<10 3D pipelines), throttle synchronous readback to 4 Hz
-         * so async soumettre() runs at full speed; once 3D gameplay starts, run at 60 Hz! */
-        uint32_t interval_ms = (R.npipe < 10) ? 250u : 16u;
-        if (!s_last_live_ms || (now_ms - s_last_live_ms) >= interval_ms) {
+         * so async soumettre() runs at full speed; once 3D gameplay starts, run uncapped! */
+        uint32_t interval_ms = (R.npipe < 10) ? 250u : 0u;
+        if (!interval_ms || !s_last_live_ms || (now_ms - s_last_live_ms) >= interval_ms) {
             do_live_readback = 1;
             s_last_live_ms = now_ms;
         }
     }
-    if ((chemin || do_live_readback) && id >= 0 && id < V.nc) {
+    if (!chemin && do_live_readback && id >= 0 && id < V.nc && hal_sc2_submit_frame_bgra
+        && V.c[id].vf == VK_FORMAT_B8G8R8A8_UNORM) {
+        /* Fast zero-extra-copy BGRA present path: skip CPU BGRA->RGBA swizzle & s_live_px copy */
+        cible *t = &V.c[id];
+        r = relire_raw(id);
+        if (!r) hal_sc2_submit_frame_bgra((const uint8_t *)V.rbmap, (int)t->w, (int)t->h);
+    } else if ((chemin || do_live_readback) && id >= 0 && id < V.nc) {
         cible *t = &V.c[id];
         size_t np = (size_t)t->w * t->h;
         static uint8_t *s_live_px = NULL;

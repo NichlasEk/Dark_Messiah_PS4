@@ -193,7 +193,9 @@ int hal_init(int width, int height, const char *title, int headless, const char 
         fprintf(stderr, "[hal-wayland] SDL_CreateWindow failed: %s\n", SDL_GetError());
         return -1;
     }
-    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    uint32_t rflags = SDL_RENDERER_ACCELERATED;
+    if (getenv("DM_VSYNC") && getenv("DM_VSYNC")[0] == '1') rflags |= SDL_RENDERER_PRESENTVSYNC;
+    g_ren = SDL_CreateRenderer(g_win, -1, rflags);
     if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
 
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
@@ -450,6 +452,49 @@ void hal_sc2_set_gamma_ramp(const uint16_t r[256], const uint16_t g[256], const 
             non_id = 1;
     }
     g_gamma_active = non_id;
+}
+
+/* Fast zero-extra-copy BGRA submission (matches D3D9 B8G8R8A8 backbuffer directly!) */
+void hal_sc2_submit_frame_bgra(const uint8_t *bgra, int w, int h) {
+    if (!bgra || w <= 0 || h <= 0) return;
+    g_frame_count++;
+    if (g_frame_count == 1 || (g_frame_count % 60) == 0) {
+        fprintf(stderr, "[hal-wayland] Present frame #%d (%dx%d)\n", g_frame_count, w, h);
+    }
+    if (!g_headless && g_ren) {
+        if (!g_tex || g_tex_w != w || g_tex_h != h) {
+            if (g_tex) SDL_DestroyTexture(g_tex);
+            g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            g_tex_w = w; g_tex_h = h;
+        }
+        if (g_tex) {
+            if (g_gamma_active) {
+                void *pixels = NULL; int pitch = 0;
+                if (SDL_LockTexture(g_tex, NULL, &pixels, &pitch) == 0 && pixels) {
+                    const uint8_t *rL = g_gamma_lut[0], *gL = g_gamma_lut[1], *bL = g_gamma_lut[2];
+                    for (int y = 0; y < h; ++y) {
+                        const uint8_t *s = bgra + (size_t)y * (size_t)w * 4u;
+                        uint8_t *d = (uint8_t *)pixels + (size_t)y * (size_t)pitch;
+                        for (int x = 0; x < w; ++x) {
+                            d[x * 4 + 0] = bL[s[x * 4 + 0]];
+                            d[x * 4 + 1] = gL[s[x * 4 + 1]];
+                            d[x * 4 + 2] = rL[s[x * 4 + 2]];
+                            d[x * 4 + 3] = 255u;
+                        }
+                    }
+                    SDL_UnlockTexture(g_tex);
+                }
+            } else {
+                SDL_UpdateTexture(g_tex, NULL, bgra, w * 4);
+            }
+            SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
+            SDL_RenderPresent(g_ren);
+        }
+        pump_sdl_events();
+    }
+    if (g_max_frames > 0 && g_frame_count >= g_max_frames) {
+        g_quit = 1;
+    }
 }
 
 void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {

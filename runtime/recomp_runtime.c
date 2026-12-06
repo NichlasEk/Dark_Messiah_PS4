@@ -477,7 +477,7 @@ uint32_t recomp_heap_size(const RecompCpu *cpu, uint32_t addr) {
 /* --------------------------------------------------------------------------
  * Fast dispatch cache + call ring
  * -------------------------------------------------------------------------- */
-#define DISPATCH_CACHE_BITS 17
+#define DISPATCH_CACHE_BITS 19
 #define DISPATCH_CACHE_SIZE (1u << DISPATCH_CACHE_BITS)
 #define DISPATCH_CACHE_MASK (DISPATCH_CACHE_SIZE - 1u)
 
@@ -489,8 +489,8 @@ typedef struct DispatchCacheSlot {
 static DispatchCacheSlot g_dispatch_cache[DISPATCH_CACHE_SIZE];
 
 static inline RecompLiftedFn lookup_lifted_fn(uint32_t addr) {
-    uint32_t slot = ((addr >> 2) ^ (addr >> 14)) & DISPATCH_CACHE_MASK;
-    if (g_dispatch_cache[slot].addr == addr) {
+    uint32_t slot = (addr * 0x9E3779B1u) >> (32u - DISPATCH_CACHE_BITS);
+    if (__builtin_expect(g_dispatch_cache[slot].addr == addr, 1)) {
         return g_dispatch_cache[slot].fn;
     }
     size_t lo = 0, hi = g_recomp_dispatch_count;
@@ -538,11 +538,11 @@ static void recomp_wayland_keepalive(void) {
 }
 
 void recomp_call(RecompCpu *cpu, uint32_t addr) {
-    if (cpu->halted) return;
+    if (__builtin_expect(cpu->halted, 0)) return;
     cpu->call_count++;
-    if ((cpu->call_count & 0x3FFFFu) == 0u) recomp_wayland_keepalive();
+    if (__builtin_expect((cpu->call_count & 0xFFFFFu) == 0u, 0)) recomp_wayland_keepalive();
 
-    if (addr == RECOMP_RETURN_SENTINEL) return;
+    if (__builtin_expect(addr == RECOMP_RETURN_SENTINEL, 0)) return;
 
     if (addr >= RECOMP_IAT_TRAMPOLINE_BASE && addr < RECOMP_COM_TRAMPOLINE_BASE) {
         uint32_t idx = (addr - RECOMP_IAT_TRAMPOLINE_BASE) >> 2;
