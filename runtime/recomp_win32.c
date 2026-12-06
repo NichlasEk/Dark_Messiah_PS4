@@ -1286,7 +1286,12 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "LoadImageA") == 0) { stdcall_ret(cpu, 6, 0x60000002u); return; }
     if (strcmp(name, "LoadAcceleratorsA") == 0) { stdcall_ret(cpu, 2, 0x60000003u); return; }
     if (strcmp(name, "GetStockObject") == 0) { stdcall_ret(cpu, 1, 0x60000004u); return; }
-    if (strcmp(name, "DeleteObject") == 0) { stdcall_ret(cpu, 1, 1); return; }
+    if (strcmp(name, "DeleteObject") == 0) {
+        extern void dm_gdi_delete_object(uint32_t hobj);
+        dm_gdi_delete_object(arg32(cpu, 0));
+        stdcall_ret(cpu, 1, 1);
+        return;
+    }
     if (strcmp(name, "GetSystemMetrics") == 0) {
         uint32_t m = arg32(cpu, 0);
         uint32_t v = (m == 0) ? 1280u : (m == 1 ? 720u : 0u);

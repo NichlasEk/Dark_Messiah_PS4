@@ -1693,15 +1693,42 @@ extern void recomp_files_unlock(void);
         sc_stdcall_ret(cpu, 2, v);
         return 1;
     }
-    if (strcmp(name, "CreateCompatibleDC") == 0) { sc_stdcall_ret(cpu, 1, 0x63000001u); return 1; }
-    if (strcmp(name, "DeleteDC") == 0) { sc_stdcall_ret(cpu, 1, 1); return 1; }
-    if (strcmp(name, "SelectObject") == 0) { sc_stdcall_ret(cpu, 2, 0x64000001u); return 1; }
+    if (strcmp(name, "CreateCompatibleDC") == 0) {
+        extern uint32_t dm_gdi_create_dc(void);
+        sc_stdcall_ret(cpu, 1, dm_gdi_create_dc());
+        return 1;
+    }
+    if (strcmp(name, "DeleteDC") == 0) {
+        extern void dm_gdi_delete_dc(uint32_t hdc);
+        dm_gdi_delete_dc(sc_arg32(cpu, 0));
+        sc_stdcall_ret(cpu, 1, 1);
+        return 1;
+    }
+    if (strcmp(name, "SelectObject") == 0) {
+        extern uint32_t dm_gdi_select_object(uint32_t hdc, uint32_t hobj);
+        sc_stdcall_ret(cpu, 2, dm_gdi_select_object(sc_arg32(cpu, 0), sc_arg32(cpu, 1)));
+        return 1;
+    }
     if (strcmp(name, "GetCurrentObject") == 0) { sc_stdcall_ret(cpu, 2, 0x64000001u); return 1; }
     if (strcmp(name, "GetObjectA") == 0) { sc_stdcall_ret(cpu, 3, 0); return 1; }
     if (strcmp(name, "CreateFontA") == 0) { sc_stdcall_ret(cpu, 14, 0x65000001u); return 1; }
     if (strcmp(name, "CreateFontIndirectA") == 0) { sc_stdcall_ret(cpu, 1, 0x65000001u); return 1; }
-    if (strcmp(name, "SetTextColor") == 0 || strcmp(name, "SetBkColor") == 0 ||
-        strcmp(name, "SetBkMode") == 0 || strcmp(name, "SetTextAlign") == 0) {
+    if (strcmp(name, "SetTextColor") == 0) {
+        extern uint32_t dm_gdi_set_text_color(uint32_t hdc, uint32_t color);
+        sc_stdcall_ret(cpu, 2, dm_gdi_set_text_color(sc_arg32(cpu, 0), sc_arg32(cpu, 1)));
+        return 1;
+    }
+    if (strcmp(name, "SetBkColor") == 0) {
+        extern uint32_t dm_gdi_set_bk_color(uint32_t hdc, uint32_t color);
+        sc_stdcall_ret(cpu, 2, dm_gdi_set_bk_color(sc_arg32(cpu, 0), sc_arg32(cpu, 1)));
+        return 1;
+    }
+    if (strcmp(name, "SetBkMode") == 0) {
+        extern uint32_t dm_gdi_set_bk_mode(uint32_t hdc, uint32_t mode);
+        sc_stdcall_ret(cpu, 2, dm_gdi_set_bk_mode(sc_arg32(cpu, 0), sc_arg32(cpu, 1)));
+        return 1;
+    }
+    if (strcmp(name, "SetTextAlign") == 0) {
         sc_stdcall_ret(cpu, 2, 0);
         return 1;
     }
@@ -1724,9 +1751,36 @@ extern void recomp_files_unlock(void);
         sc_stdcall_ret(cpu, 7, 1);
         return 1;
     }
-    if (strcmp(name, "GetCharABCWidthsA") == 0) { sc_stdcall_ret(cpu, 4, 1); return 1; }
-    if (strcmp(name, "TextOutA") == 0) { sc_stdcall_ret(cpu, 5, 1); return 1; }
-    if (strcmp(name, "ExtTextOutA") == 0) { sc_stdcall_ret(cpu, 8, 1); return 1; }
+    if (strcmp(name, "GetCharABCWidthsA") == 0) {
+        uint32_t first = sc_arg32(cpu, 1), last = sc_arg32(cpu, 2), dst = sc_arg32(cpu, 3);
+        if (dst && last >= first && (last - first) < 65536u) {
+            for (uint32_t i = 0; i <= (last - first); ++i) {
+                mem_w32(cpu, dst + i * 12u + 0u, 0u);
+                mem_w32(cpu, dst + i * 12u + 4u, 8u);
+                mem_w32(cpu, dst + i * 12u + 8u, 0u);
+            }
+        }
+        sc_stdcall_ret(cpu, 4, 1);
+        return 1;
+    }
+    if (strcmp(name, "TextOutA") == 0) {
+        extern void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
+                                        uint32_t opts, uint32_t lprc, uint32_t str_va,
+                                        uint32_t count, int is_wide);
+        dm_gdi_ext_text_out(cpu, sc_arg32(cpu, 0), (int32_t)sc_arg32(cpu, 1), (int32_t)sc_arg32(cpu, 2),
+                            0u, 0u, sc_arg32(cpu, 3), sc_arg32(cpu, 4), 0);
+        sc_stdcall_ret(cpu, 5, 1);
+        return 1;
+    }
+    if (strcmp(name, "ExtTextOutA") == 0) {
+        extern void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
+                                        uint32_t opts, uint32_t lprc, uint32_t str_va,
+                                        uint32_t count, int is_wide);
+        dm_gdi_ext_text_out(cpu, sc_arg32(cpu, 0), (int32_t)sc_arg32(cpu, 1), (int32_t)sc_arg32(cpu, 2),
+                            sc_arg32(cpu, 3), sc_arg32(cpu, 4), sc_arg32(cpu, 5), sc_arg32(cpu, 6), 0);
+        sc_stdcall_ret(cpu, 8, 1);
+        return 1;
+    }
     if (strcmp(name, "MoveToEx") == 0) { sc_stdcall_ret(cpu, 4, 1); return 1; }
     if (strcmp(name, "Rectangle") == 0) { sc_stdcall_ret(cpu, 5, 1); return 1; }
     if (strcmp(name, "SetDIBColorTable") == 0) { sc_stdcall_ret(cpu, 4, sc_arg32(cpu, 2)); return 1; }
@@ -1734,14 +1788,9 @@ extern void recomp_files_unlock(void);
     if (strcmp(name, "SetSystemPaletteUse") == 0) { sc_stdcall_ret(cpu, 2, 1); return 1; }
     if (strcmp(name, "AnimatePalette") == 0) { sc_stdcall_ret(cpu, 4, 1); return 1; }
     if (strcmp(name, "CreateDIBSection") == 0) {
-        uint32_t pbmi = sc_arg32(cpu, 1), ppbits = sc_arg32(cpu, 3);
-        int32_t w = pbmi ? (int32_t)mem_r32(cpu, pbmi + 4) : 640;
-        int32_t h = pbmi ? (int32_t)mem_r32(cpu, pbmi + 8) : 480;
-        if (w < 0) w = -w; if (h < 0) h = -h;
-        if (w == 0) w = 640; if (h == 0) h = 480;
-        uint32_t bits = recomp_heap_alloc(cpu, (uint32_t)(w * h * 4), 1);
-        if (ppbits) mem_w32(cpu, ppbits, bits);
-        sc_stdcall_ret(cpu, 6, 0x67000003u);
+        extern uint32_t dm_gdi_create_dib(RecompCpu *cpu, uint32_t pbmi, uint32_t ppbits);
+        uint32_t h = dm_gdi_create_dib(cpu, sc_arg32(cpu, 1), sc_arg32(cpu, 3));
+        sc_stdcall_ret(cpu, 6, h);
         return 1;
     }
     if (strcmp(name, "CreatePalette") == 0) { sc_stdcall_ret(cpu, 1, 0x66000001u); return 1; }
