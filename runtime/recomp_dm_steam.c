@@ -273,7 +273,7 @@ static void steam_norm_rel(const char *in, char *out, size_t out_sz) {
 }
 
 /* ---------------- Open File Handles ---------------- */
-#define MAX_STEAM_FILES 256
+#define MAX_STEAM_FILES 4096
 typedef struct SteamFileSlot {
     int             active;
     int             is_vpk;
@@ -385,6 +385,7 @@ static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode
         if (!g_sfiles[i].active) { slot_idx = i; break; }
     }
     if (slot_idx < 0) {
+        fprintf(stderr, "[steam-vpk] ERROR: MAX_STEAM_FILES (%d) exhausted!\n", MAX_STEAM_FILES);
         write_steam_error(cpu, p_err, 1);
         return 0u;
     }
@@ -592,9 +593,9 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
                 sf->pos += got_bytes;
             }
             got_items = got_bytes / usize;
-            write_steam_error(cpu, p_err, (got_bytes < want) ? 5 : 0);
+            write_steam_error(cpu, p_err, (got_bytes < want) ? 200 : 0); /* 200 = eSteamErrorEOF */
         } else {
-            write_steam_error(cpu, p_err, 5);
+            write_steam_error(cpu, p_err, 200);
         }
         s_thiscall_ret(cpu, 5, got_items);
         break;
@@ -653,7 +654,7 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
             if (!g_sfinds[i].active) { slot_idx = i; break; }
         }
         if (slot_idx < 0) {
-            write_steam_error(cpu, p_err, 5);
+            write_steam_error(cpu, p_err, 200);
             s_thiscall_ret(cpu, 4, 0u);
             break;
         }
@@ -731,7 +732,7 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
         } else {
             free(sf->items);
             sf->items = NULL;
-            write_steam_error(cpu, p_err, 5);
+            write_steam_error(cpu, p_err, 200);
             s_thiscall_ret(cpu, 4, 0u);
         }
         break;
@@ -743,7 +744,7 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
             write_steam_error(cpu, p_err, 0);
             s_thiscall_ret(cpu, 3, 0u);
         } else {
-            write_steam_error(cpu, p_err, 5);
+            write_steam_error(cpu, p_err, 200);
             s_thiscall_ret(cpu, 3, 0xFFFFFFFFu);
         }
         break;
@@ -789,6 +790,14 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
         s_thiscall_ret(cpu, 2, 1u);
         break;
     }
+    case 74: /* IsAppSubscribed(uAppId, pbIsSubscribed, pbIsPending, TSteamError*) */ {
+        uint32_t p_sub = s_arg32(cpu, 1), p_pend = s_arg32(cpu, 2), p_err = s_arg32(cpu, 3);
+        if (p_sub) mem_w32(cpu, p_sub, 1u);
+        if (p_pend) mem_w32(cpu, p_pend, 0u);
+        write_steam_error(cpu, p_err, 0);
+        s_thiscall_ret(cpu, 4, 1u);
+        break;
+    }
     case 79: /* FindApp(uAppId, pApp, TSteamError*) -> actually 2 args (uAppId, pApp) at line 60814/60817 */ {
         /* Zero out pApp so uNumDependencies == 0 */
         uint32_t p_app = s_arg32(cpu, 1);
@@ -807,4 +816,43 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
     }
 
     pthread_mutex_unlock(&g_steam_mtx);
+}
+
+/* Flat C exports from Steam.dll (cdecl: caller cleans stack, identical args to ISteamInterface methods) */
+int recomp_dm_steam_c_export(RecompCpu *cpu, const char *name) {
+    uint32_t slot = 0xFFFFFFFFu;
+    if      (strcmp(name, "SteamMountAppFilesystem") == 0)       slot = 8;
+    else if (strcmp(name, "SteamUnmountAppFilesystem") == 0)     slot = 9;
+    else if (strcmp(name, "SteamMountFilesystem") == 0)          slot = 10;
+    else if (strcmp(name, "SteamStat") == 0)                     slot = 12;
+    else if (strcmp(name, "SteamCloseFile") == 0)                slot = 14;
+    else if (strcmp(name, "SteamOpenFileEx") == 0)               slot = 16;
+    else if (strcmp(name, "SteamProcessCall") == 0)              slot = 22;
+    else if (strcmp(name, "SteamAbortCall") == 0)                slot = 23;
+    else if (strcmp(name, "SteamFlushFile") == 0)                slot = 26;
+    else if (strcmp(name, "SteamReadFile") == 0)                 slot = 27;
+    else if (strcmp(name, "SteamWriteFile") == 0)                slot = 28;
+    else if (strcmp(name, "SteamSeekFile") == 0)                 slot = 31;
+    else if (strcmp(name, "SteamTellFile") == 0)                 slot = 32;
+    else if (strcmp(name, "SteamFindFirst") == 0)                slot = 34;
+    else if (strcmp(name, "SteamFindNext") == 0)                 slot = 35;
+    else if (strcmp(name, "SteamFindClose") == 0)                slot = 36;
+    else if (strcmp(name, "SteamGetLocalFileCopy") == 0)         slot = 37;
+    else if (strcmp(name, "SteamIsFileImmediatelyAvailable") == 0) slot = 38;
+    else if (strcmp(name, "SteamOpenFile") == 0) {
+        /* cdecl SteamOpenFile(name, mode, pErr) -> 3 args */
+        pthread_mutex_lock(&g_steam_mtx);
+        uint32_t h = steam_open_impl(cpu, s_arg32(cpu, 0), s_arg32(cpu, 1), 0u, s_arg32(cpu, 2));
+        pthread_mutex_unlock(&g_steam_mtx);
+        cpu->eax = h;
+        cpu->esp += 4u;
+        return 1;
+    }
+    if (slot == 0xFFFFFFFFu) return 0;
+
+    /* Save esp because vtable_dispatch pops stdcall/thiscall args, while flat Steam* exports are cdecl! */
+    uint32_t saved_esp = cpu->esp;
+    recomp_dm_vtable_dispatch(cpu, slot);
+    cpu->esp = saved_esp + 4u;
+    return 1;
 }

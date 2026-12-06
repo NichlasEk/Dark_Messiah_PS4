@@ -555,7 +555,7 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
         return branch_target_call(target, func_addrs)
 
     # ---- NOP / INT3 / WAIT ----
-    if mnem in ("nop", "fwait", "wait", "fnop"):
+    if mnem in ("nop", "fwait", "wait", "fnop", "ffree"):
         return "/* nop */"
     if mnem == "int3":
         return f"recomp_unimplemented(cpu, 0x{pc:08x}u, \"int3\"); return;"

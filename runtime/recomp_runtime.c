@@ -535,6 +535,14 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
         return;
     }
 
+    if (addr >= 0xF2000000u && addr < 0xF2100000u) {
+        extern int  sc2_com_call(RecompCpu *c, uint32_t va);
+        extern void sc2_set_active_cpu(RecompCpu *cpu);
+        sc2_set_active_cpu(cpu);
+        sc2_com_call(cpu, addr);
+        return;
+    }
+
     if (addr >= RECOMP_COM_TRAMPOLINE_BASE && addr < RECOMP_RETURN_SENTINEL) {
         uint32_t idx = (addr - RECOMP_COM_TRAMPOLINE_BASE) >> 2;
         if (idx >= 0x4000u) {

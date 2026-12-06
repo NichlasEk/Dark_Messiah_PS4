@@ -1030,8 +1030,11 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
             stdcall_ret(cpu, nargs, loaded_base);
             return;
         }
-        /* Optional unloaded Source tool DLLs (hammer/p4lib) -> return NULL */
-        if (strstr(dname, "hammer") || strstr(dname, "p4lib")) {
+        /* Optional unloaded Source tool / legacy shader DLLs -> return NULL */
+        if (strstr(dname, "hammer") || strstr(dname, "p4lib") ||
+            strstr(dname, "stdshader_dbg") || strstr(dname, "stdshader_dx6") ||
+            strstr(dname, "stdshader_dx7") || strstr(dname, "stdshader_dx8") ||
+            strstr(dname, "game_shader_")) {
             fprintf(stderr, "[win32] %s(\"%s\") -> NULL (optional)\n", name, dname);
             stdcall_ret(cpu, nargs, 0u);
             return;
@@ -1156,8 +1159,38 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         stdcall_ret(cpu, 6, (uint32_t)n);
         return;
     }
-    if (strcmp(name, "GetStringTypeA") == 0) { stdcall_ret(cpu, 5, 1); return; }
-    if (strcmp(name, "GetStringTypeW") == 0) { stdcall_ret(cpu, 4, 1); return; }
+    if (strcmp(name, "GetStringTypeA") == 0 || strcmp(name, "GetStringTypeW") == 0) {
+        int is_w = (name[13] == 'W');
+        uint32_t info = arg32(cpu, is_w ? 0 : 1);
+        uint32_t src  = arg32(cpu, is_w ? 1 : 2);
+        int32_t  cnt  = (int32_t)arg32(cpu, is_w ? 2 : 3);
+        uint32_t dst  = arg32(cpu, is_w ? 3 : 4);
+        if (src && dst && info == 1u) { /* CT_CTYPE1 */
+            if (cnt < 0) {
+                cnt = 0;
+                if (is_w) { while (mem_r16(cpu, src + (uint32_t)cnt * 2u)) cnt++; cnt++; }
+                else      { while (cpu->mem[src + (uint32_t)cnt]) cnt++; cnt++; }
+            }
+            for (int32_t i = 0; i < cnt; ++i) {
+                uint16_t ch = is_w ? mem_r16(cpu, src + (uint32_t)i * 2u) : (uint16_t)cpu->mem[src + (uint32_t)i];
+                uint16_t f = 0;
+                if (ch < 128u) {
+                    if (ch >= 'A' && ch <= 'Z') f |= 0x0001u | 0x0100u; /* C1_UPPER | C1_ALPHA */
+                    if (ch >= 'a' && ch <= 'z') f |= 0x0002u | 0x0100u; /* C1_LOWER | C1_ALPHA */
+                    if (ch >= '0' && ch <= '9') f |= 0x0004u | 0x0080u; /* C1_DIGIT | C1_XDIGIT */
+                    if ((ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f')) f |= 0x0080u;
+                    if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f') f |= 0x0008u; /* C1_SPACE */
+                    if (ch == ' ' || ch == '\t') f |= 0x0040u; /* C1_BLANK */
+                    if (ch < 0x20u || ch == 0x7Fu) f |= 0x0020u; /* C1_CNTRL */
+                    if ((ch >= 0x21u && ch <= 0x2Fu) || (ch >= 0x3Au && ch <= 0x40u) ||
+                        (ch >= 0x5Bu && ch <= 0x60u) || (ch >= 0x7Bu && ch <= 0x7Eu)) f |= 0x0010u; /* C1_PUNCT */
+                }
+                mem_w16(cpu, dst + (uint32_t)i * 2u, f);
+            }
+        }
+        stdcall_ret(cpu, is_w ? 4 : 5, 1);
+        return;
+    }
     if (strcmp(name, "LCMapStringW") == 0 || strcmp(name, "LCMapStringA") == 0) { stdcall_ret(cpu, 6, 0); return; }
     if (strcmp(name, "GetLastError") == 0) { stdcall_ret(cpu, 0, g_last_error); return; }
     if (strcmp(name, "SetLastError") == 0) { g_last_error = arg32(cpu, 0); stdcall_ret(cpu, 1, 0); return; }
@@ -1260,18 +1293,20 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         stdcall_ret(cpu, 1, v);
         return;
     }
-    if (strcmp(name, "RegisterClassA") == 0) {
+    if (strcmp(name, "RegisterClassA") == 0 || strcmp(name, "RegisterClassW") == 0 ||
+        strcmp(name, "RegisterClassExA") == 0 || strcmp(name, "RegisterClassExW") == 0) {
         uint32_t wc = arg32(cpu, 0);
-        if (wc) g_wndproc_va = mem_r32(cpu, wc + 4);
-        fprintf(stderr, "[win32] RegisterClassA(wndproc=0x%08x)\n", g_wndproc_va);
+        int is_ex = (strstr(name, "Ex") != NULL);
+        if (wc) g_wndproc_va = mem_r32(cpu, wc + (is_ex ? 8u : 4u));
+        fprintf(stderr, "[win32] %s(wndproc=0x%08x)\n", name, g_wndproc_va);
         stdcall_ret(cpu, 1, 1);
         return;
     }
-    if (strcmp(name, "CreateWindowExA") == 0) {
+    if (strcmp(name, "CreateWindowExA") == 0 || strcmp(name, "CreateWindowExW") == 0) {
         uint32_t title = arg32(cpu, 2);
-        fprintf(stderr, "[win32] CreateWindowExA(\"%s\") -> 0x%08x\n",
-                title ? (const char *)(cpu->mem + title) : "", g_hwnd);
-        /* Enqueue initial focus/activation messages so StarCraft knows window is active */
+        fprintf(stderr, "[win32] %s(\"%s\") -> 0x%08x\n", name,
+                (name[14] == 'A' && title) ? (const char *)(cpu->mem + title) : "<wide>", g_hwnd);
+        /* Enqueue initial focus/activation messages */
         recomp_post_win32_msg(g_hwnd, 0x001Cu, 1u, 0u); /* WM_ACTIVATEAPP (TRUE) */
         recomp_post_win32_msg(g_hwnd, 0x0006u, 1u, 0u); /* WM_ACTIVATE (WA_ACTIVE) */
         recomp_post_win32_msg(g_hwnd, 0x0007u, 0u, 0u); /* WM_SETFOCUS */
@@ -1280,6 +1315,8 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         return;
     }
     if (strcmp(name, "DestroyWindow") == 0) { stdcall_ret(cpu, 1, 1); return; }
+    if (strcmp(name, "UnregisterClassA") == 0 || strcmp(name, "UnregisterClassW") == 0) { stdcall_ret(cpu, 2, 1); return; }
+    if (strcmp(name, "DefWindowProcW") == 0) { stdcall_ret(cpu, 4, 0); return; }
     if (strcmp(name, "UpdateWindow") == 0) { stdcall_ret(cpu, 1, 1); return; }
     if (strcmp(name, "SetFocus") == 0) { stdcall_ret(cpu, 1, g_hwnd); return; }
     if (strcmp(name, "SetCursor") == 0) { stdcall_ret(cpu, 1, 0); return; }

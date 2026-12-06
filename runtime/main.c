@@ -61,6 +61,10 @@ int main(int argc, char **argv) {
     }
     g_recomp_mem = cpu.mem;
     g_recomp_mem_size = cpu.mem_size;
+    {
+        extern void sc2_set_active_cpu(RecompCpu *cpu);
+        sc2_set_active_cpu(&cpu);
+    }
 
     cpu.esp = RECOMP_STACK_TOP;
     cpu.heap_cursor = RECOMP_HEAP_BASE;
@@ -95,6 +99,26 @@ int main(int argc, char **argv) {
 
     /* 2. Rebind cross-DLL IAT slots now that all exports are registered */
     recomp_rebind_all_imports(&cpu);
+
+    /* Pre-bind unicode.dll's unicows.lib manual-PE-lookup thunks to our USER32 W-trampolines */
+    {
+        extern int recomp_register_dynamic_import(const char *dll, const char *name);
+        uint32_t ubase = recomp_find_module_base("unicode.dll");
+        if (ubase) {
+            static const struct { uint32_t rva; const char *fn; } u_thunks[] = {
+                { 0xAF88u, "CreateWindowExW" },
+                { 0xAF8Cu, "DefWindowProcW" },
+                { 0xAF90u, "RegisterClassW" },
+                { 0xAF94u, "UnregisterClassW" },
+            };
+            for (size_t i = 0; i < 4; ++i) {
+                int idx = recomp_register_dynamic_import("user32.dll", u_thunks[i].fn);
+                if (idx >= 0) {
+                    mem_w32(&cpu, ubase + u_thunks[i].rva, RECOMP_IAT_TRAMPOLINE_BASE + (uint32_t)idx * 4u);
+                }
+            }
+        }
+    }
 
     /* 3. Attach core base DLLs in dependency order: tier0 -> vstdlib -> launcher */
     const char *boot_dlls[] = { "tier0.dll", "vstdlib.dll", "launcher.dll" };

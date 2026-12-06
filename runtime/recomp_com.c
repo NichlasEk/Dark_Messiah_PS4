@@ -1108,7 +1108,7 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
                 if (c) {
                     uint32_t sz = mem_r32(cpu, c);
                     if (sz > 4 && sz <= 128) memset(cpu->mem + c + 4, 0, sz - 4);
-                    mem_w32(cpu, c + 4, 0x00000FFF); /* dwFlags */
+                    mem_w32(cpu, c + 4, 0x00000FDF); /* dwFlags (no DSCAPS_EMULDRIVER=0x20) */
                     mem_w32(cpu, c + 8, 8000);
                     mem_w32(cpu, c + 12, 44100);
                     mem_w32(cpu, c + 24, 32); /* dwMaxHwMixingAllBuffers */
@@ -1138,7 +1138,7 @@ void recomp_com_dispatch(RecompCpu *cpu, uint32_t com_index) {
             }
             case 6: stdcall_ret(cpu, 3, 0); return; /* SetCooperativeLevel */
             case 7: stdcall_ret(cpu, 1, 0); return; /* Compact */
-            case 8: { uint32_t p = arg32(cpu, 1); if (p) mem_w32(cpu, p, 2); stdcall_ret(cpu, 2, 0); return; }
+            case 8: { uint32_t p = arg32(cpu, 1); if (p) mem_w32(cpu, p, 5); stdcall_ret(cpu, 2, 0); return; } /* DSSPEAKER_STEREO=5 */
             case 9: stdcall_ret(cpu, 2, 0); return; /* SetSpeakerConfig */
             case 10: stdcall_ret(cpu, 2, 0); return; /* Initialize */
         }

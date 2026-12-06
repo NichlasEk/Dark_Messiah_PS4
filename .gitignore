@@ -16,6 +16,7 @@ generated/
 # Build outputs
 build/
 build-*/
+frames/
 vk-pipelines.bin
 __pycache__/
 *.pyc

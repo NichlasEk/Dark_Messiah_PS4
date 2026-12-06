@@ -185,7 +185,8 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         stdcall_ret(cpu, 1, 0u); /* THREAD_PRIORITY_NORMAL */
         return 1;
     }
-    if (strcmp(name, "SetThreadPriority") == 0) {
+    if (strcmp(name, "SetThreadPriority") == 0 || strcmp(name, "SetThreadPriorityBoost") == 0 ||
+        strcmp(name, "SetProcessPriorityBoost") == 0) {
         stdcall_ret(cpu, 2, 1u);
         return 1;
     }
@@ -274,6 +275,240 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         stdcall_ret(cpu, 2, 0u);
         return 1;
     }
+    if (strcmp(name, "CoInitializeSecurity") == 0) {
+        stdcall_ret(cpu, 9, 0x80004005u); /* E_FAIL: skip WMI hardware query cleanly */
+        return 1;
+    }
+    if (strcmp(name, "AVIFileInit") == 0 || strcmp(name, "AVIFileExit") == 0) {
+        stdcall_ret(cpu, 0, 0u);
+        return 1;
+    }
+    if (strcmp(name, "GetKeyboardLayout") == 0) {
+        stdcall_ret(cpu, 1, 0x04090409u); /* US English */
+        return 1;
+    }
+    if (strcmp(name, "ActivateKeyboardLayout") == 0 || strcmp(name, "LoadKeyboardLayoutA") == 0) {
+        stdcall_ret(cpu, 2, 0x04090409u);
+        return 1;
+    }
+    if (strcmp(name, "GetKeyboardLayoutList") == 0) {
+        uint32_t n = arg32(cpu, 0), buf = arg32(cpu, 1);
+        if (n >= 1 && buf) mem_w32(cpu, buf, 0x04090409u);
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "MapVirtualKeyA") == 0 || strcmp(name, "MapVirtualKeyExA") == 0) {
+        int nargs = (strcmp(name, "MapVirtualKeyExA") == 0) ? 3 : 2;
+        uint32_t code = arg32(cpu, 0);
+        stdcall_ret(cpu, nargs, code);
+        return 1;
+    }
+    if (strcmp(name, "VkKeyScanA") == 0 || strcmp(name, "VkKeyScanExA") == 0) {
+        int nargs = (strcmp(name, "VkKeyScanExA") == 0) ? 2 : 1;
+        uint32_t ch = arg32(cpu, 0) & 0xFFu;
+        if (ch >= 'a' && ch <= 'z') ch -= 32u;
+        stdcall_ret(cpu, nargs, ch);
+        return 1;
+    }
+    if (strcmp(name, "GetKeyNameTextA") == 0) {
+        uint32_t dst = arg32(cpu, 1), sz = arg32(cpu, 2);
+        if (dst && sz > 1) { cpu->mem[dst] = '?'; cpu->mem[dst + 1] = 0; }
+        stdcall_ret(cpu, 3, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetSystemDirectoryA") == 0 || strcmp(name, "GetWindowsDirectoryA") == 0) {
+        uint32_t dst = arg32(cpu, 0), sz = arg32(cpu, 1);
+        const char *val = (name[3] == 'S') ? "C:\\Windows\\System32" : "C:\\Windows";
+        uint32_t len = (uint32_t)strlen(val);
+        if (dst && sz > len) memcpy(cpu->mem + dst, val, len + 1u);
+        stdcall_ret(cpu, 2, len);
+        return 1;
+    }
+    if (strcmp(name, "ChangeDisplaySettingsA") == 0 || strcmp(name, "ChangeDisplaySettingsW") == 0) {
+        stdcall_ret(cpu, 2, 0u); /* DISP_CHANGE_SUCCESSFUL */
+        return 1;
+    }
+    if (strcmp(name, "ChangeDisplaySettingsExA") == 0 || strcmp(name, "ChangeDisplaySettingsExW") == 0) {
+        stdcall_ret(cpu, 5, 0u); /* DISP_CHANGE_SUCCESSFUL */
+        return 1;
+    }
+    if (strcmp(name, "SetViewportOrgEx") == 0 || strcmp(name, "SetWindowOrgEx") == 0 ||
+        strcmp(name, "OffsetViewportOrgEx") == 0 || strcmp(name, "SetViewportExtEx") == 0 ||
+        strcmp(name, "SetWindowExtEx") == 0) {
+        uint32_t pt = arg32(cpu, 3);
+        if (pt) { mem_w32(cpu, pt, 0u); mem_w32(cpu, pt + 4u, 0u); }
+        stdcall_ret(cpu, 4, 1u);
+        return 1;
+    }
+    if (strcmp(name, "SetMapMode") == 0) {
+        stdcall_ret(cpu, 2, 1u); /* MM_TEXT */
+        return 1;
+    }
+    if (strcmp(name, "GlobalMemoryStatusEx") == 0) {
+        uint32_t p = arg32(cpu, 0);
+        if (p) {
+            uint64_t mem2g = 2ULL * 1024ULL * 1024ULL * 1024ULL;
+            mem_w32(cpu, p + 0u, 64u);   /* dwLength */
+            mem_w32(cpu, p + 4u, 25u);   /* dwMemoryLoad */
+            memcpy(cpu->mem + p + 8u,  &mem2g, 8); /* ullTotalPhys */
+            memcpy(cpu->mem + p + 16u, &mem2g, 8); /* ullAvailPhys */
+            memcpy(cpu->mem + p + 24u, &mem2g, 8); /* ullTotalPageFile */
+            memcpy(cpu->mem + p + 32u, &mem2g, 8); /* ullAvailPageFile */
+            memcpy(cpu->mem + p + 40u, &mem2g, 8); /* ullTotalVirtual */
+            memcpy(cpu->mem + p + 48u, &mem2g, 8); /* ullAvailVirtual */
+            uint64_t zero = 0;
+            memcpy(cpu->mem + p + 56u, &zero, 8);
+        }
+        stdcall_ret(cpu, 1, 1u);
+        return 1;
+    }
+    if (strcmp(name, "AddFontResourceExA") == 0 || strcmp(name, "AddFontResourceExW") == 0 ||
+        strcmp(name, "RemoveFontResourceExA") == 0 || strcmp(name, "RemoveFontResourceExW") == 0) {
+        stdcall_ret(cpu, 3, 1u);
+        return 1;
+    }
+    if (strcmp(name, "AddFontResourceA") == 0 || strcmp(name, "AddFontResourceW") == 0 ||
+        strcmp(name, "RemoveFontResourceA") == 0 || strcmp(name, "RemoveFontResourceW") == 0) {
+        stdcall_ret(cpu, 1, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetCharABCWidthsW") == 0 || strcmp(name, "GetCharABCWidthsFloatA") == 0 ||
+        strcmp(name, "GetCharABCWidthsFloatW") == 0) {
+        uint32_t first = arg32(cpu, 1), last = arg32(cpu, 2), dst = arg32(cpu, 3);
+        if (dst && last >= first && (last - first) < 65536u) {
+            for (uint32_t i = 0; i <= (last - first); ++i) {
+                mem_w32(cpu, dst + i * 12u + 0u, 0u);
+                mem_w32(cpu, dst + i * 12u + 4u, 8u);
+                mem_w32(cpu, dst + i * 12u + 8u, 0u);
+            }
+        }
+        stdcall_ret(cpu, 4, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetTextMetricsW") == 0) {
+        uint32_t tm = arg32(cpu, 1);
+        if (tm) {
+            memset(cpu->mem + tm, 0, 60);
+            mem_w32(cpu, tm + 0u, 16u); /* tmHeight */
+            mem_w32(cpu, tm + 4u, 13u); /* tmAscent */
+            mem_w32(cpu, tm + 8u, 3u);  /* tmDescent */
+            mem_w32(cpu, tm + 20u, 8u); /* tmAveCharWidth */
+            mem_w32(cpu, tm + 24u, 12u);/* tmMaxCharWidth */
+        }
+        stdcall_ret(cpu, 2, 1u);
+        return 1;
+    }
+    if (strcmp(name, "CreateFontW") == 0) {
+        stdcall_ret(cpu, 14, 0x65000001u);
+        return 1;
+    }
+    if (strcmp(name, "CreateFontIndirectW") == 0) {
+        stdcall_ret(cpu, 1, 0x65000001u);
+        return 1;
+    }
+    if (strcmp(name, "ExtTextOutW") == 0) {
+        stdcall_ret(cpu, 8, 1u);
+        return 1;
+    }
+    if (strcmp(name, "GetTextExtentPoint32W") == 0) {
+        uint32_t len = arg32(cpu, 2), sz = arg32(cpu, 3);
+        if (sz) { mem_w32(cpu, sz, len * 8u); mem_w32(cpu, sz + 4u, 16u); }
+        stdcall_ret(cpu, 4, 1u);
+        return 1;
+    }
+    if (strcmp(name, "EnumFontFamiliesExA") == 0 || strcmp(name, "EnumFontFamiliesExW") == 0) {
+        /* 5 args: (hdc, lpLogfont, lpProc, lParam, dwFlags) */
+        uint32_t lf = arg32(cpu, 1), proc = arg32(cpu, 2), lparam = arg32(cpu, 3);
+        uint32_t ret = 1u;
+        if (proc && proc < 0x40000000u) {
+            uint32_t tm = recomp_heap_alloc(cpu, 128u, 1);
+            mem_w32(cpu, tm + 0u, 16u);
+            mem_w32(cpu, tm + 4u, 13u);
+            mem_w32(cpu, tm + 8u, 3u);
+            mem_w32(cpu, tm + 20u, 8u);
+            mem_w32(cpu, tm + 24u, 12u);
+            push32(cpu, lparam);
+            push32(cpu, 4u); /* TRUETYPE_FONTTYPE */
+            push32(cpu, tm);
+            push32(cpu, lf);
+            push32(cpu, RECOMP_RETURN_SENTINEL);
+            recomp_call(cpu, proc);
+            ret = cpu->eax;
+            recomp_heap_free(cpu, tm);
+        }
+        stdcall_ret(cpu, 5, ret);
+        return 1;
+    }
+    if (strcmp(name, "GetTextFaceA") == 0) {
+        uint32_t n = arg32(cpu, 1), dst = arg32(cpu, 2);
+        const char *face = "Arial";
+        uint32_t len = (uint32_t)strlen(face) + 1u;
+        if (dst && n >= len) memcpy(cpu->mem + dst, face, len);
+        stdcall_ret(cpu, 3, len);
+        return 1;
+    }
+    if (strcmp(name, "GetFontUnicodeRanges") == 0) {
+        stdcall_ret(cpu, 2, 0u);
+        return 1;
+    }
+    if (strcmp(name, "joyGetNumDevs") == 0) {
+        stdcall_ret(cpu, 0, 0u);
+        return 1;
+    }
+    if (strcmp(name, "joyGetDevCapsA") == 0) {
+        stdcall_ret(cpu, 3, 165u); /* JOYERR_PARMS */
+        return 1;
+    }
+    if (strcmp(name, "joyGetPosEx") == 0) {
+        stdcall_ret(cpu, 2, 165u);
+        return 1;
+    }
+    if (strcmp(name, "GetProfileStringA") == 0 || strcmp(name, "GetPrivateProfileStringA") == 0) {
+        int is_priv = (name[3] == 'P' && name[4] == 'r' && name[5] == 'i');
+        uint32_t def = arg32(cpu, 2), dst = arg32(cpu, 3), sz = arg32(cpu, 4);
+        const char *d = def ? (const char *)(cpu->mem + def) : "";
+        uint32_t len = (uint32_t)strlen(d);
+        if (dst && sz > 0) {
+            if (len >= sz) len = sz - 1u;
+            memcpy(cpu->mem + dst, d, len);
+            cpu->mem[dst + len] = '\0';
+        }
+        stdcall_ret(cpu, is_priv ? 6 : 5, len);
+        return 1;
+    }
+    if (strcmp(name, "GetProfileIntA") == 0 || strcmp(name, "GetPrivateProfileIntA") == 0) {
+        int is_priv = (name[3] == 'P' && name[4] == 'r' && name[5] == 'i');
+        stdcall_ret(cpu, is_priv ? 4 : 3, arg32(cpu, 2));
+        return 1;
+    }
+    if (strcmp(name, "MsgWaitForMultipleObjects") == 0 || strcmp(name, "MsgWaitForMultipleObjectsEx") == 0) {
+        uint32_t ncount = arg32(cpu, 0);
+        stdcall_ret(cpu, 5, ncount); /* WAIT_OBJECT_0 + nCount -> window message ready */
+        return 1;
+    }
+    if (strcmp(name, "GetGlyphOutlineA") == 0 || strcmp(name, "GetGlyphOutlineW") == 0) {
+        /* 7 args: (hdc, uChar, uFormat, lpgm, cbBuffer, lpvBuffer, lpmat2) */
+        uint32_t fmt = arg32(cpu, 2), lpgm = arg32(cpu, 3), cbbuf = arg32(cpu, 4), buf = arg32(cpu, 5);
+        if (lpgm) {
+            mem_w32(cpu, lpgm + 0u, 4u);   /* gmBlackBoxX (4-byte aligned stride) */
+            mem_w32(cpu, lpgm + 4u, 4u);   /* gmBlackBoxY */
+            mem_w32(cpu, lpgm + 8u, 0u);   /* gmptGlyphOrigin.x */
+            mem_w32(cpu, lpgm + 12u, 0u);  /* gmptGlyphOrigin.y (<= m_iAscent, never negative!) */
+            mem_w16(cpu, lpgm + 16u, 8u);  /* gmCellIncX */
+            mem_w16(cpu, lpgm + 18u, 0u);  /* gmCellIncY */
+        }
+        uint32_t need = 4u * 4u;
+        if (fmt == 0u) { /* GGO_METRICS */
+            stdcall_ret(cpu, 7, 0u);
+        } else if (!buf || cbbuf == 0u) {
+            stdcall_ret(cpu, 7, need);
+        } else {
+            uint32_t n = (cbbuf < need) ? cbbuf : need;
+            memset(cpu->mem + buf, 0x40, n); /* GGO_GRAY8_BITMAP max=64 */
+            stdcall_ret(cpu, 7, n);
+        }
+        return 1;
+    }
     if (strcmp(name, "GetFullPathNameA") == 0) {
         uint32_t pfn = arg32(cpu, 0), nbuf = arg32(cpu, 1), pbuf = arg32(cpu, 2), ppart = arg32(cpu, 3);
         const char *fn = pfn ? (const char *)(cpu->mem + pfn) : "";
@@ -306,12 +541,56 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
             stdcall_ret(cpu, 2, 0u);
             return 1;
         }
-        if (strcmp(name, "ord#116") == 0 || strcmp(name, "WSACleanup") == 0) {
-            stdcall_ret(cpu, 0, 0u);
+        if (strcmp(name, "ord#116") == 0 || strcmp(name, "WSACleanup") == 0) { stdcall_ret(cpu, 0, 0u); return 1; }
+        if (strcmp(name, "ord#111") == 0 || strcmp(name, "WSAGetLastError") == 0) { stdcall_ret(cpu, 0, 10035u); return 1; }
+        if (strcmp(name, "ord#8") == 0 || strcmp(name, "htonl") == 0 || strcmp(name, "ord#14") == 0 || strcmp(name, "ntohl") == 0) {
+            uint32_t v = arg32(cpu, 0);
+            uint32_t r = ((v & 0xFFu) << 24) | ((v & 0xFF00u) << 8) | ((v >> 8) & 0xFF00u) | ((v >> 24) & 0xFFu);
+            stdcall_ret(cpu, 1, r);
             return 1;
         }
-        if (strcmp(name, "ord#111") == 0 || strcmp(name, "WSAGetLastError") == 0) {
-            stdcall_ret(cpu, 0, 0u);
+        if (strcmp(name, "ord#9") == 0 || strcmp(name, "htons") == 0 || strcmp(name, "ord#15") == 0 || strcmp(name, "ntohs") == 0) {
+            uint32_t v = arg32(cpu, 0) & 0xFFFFu;
+            stdcall_ret(cpu, 1, ((v & 0xFFu) << 8) | (v >> 8));
+            return 1;
+        }
+        if (strcmp(name, "ord#23") == 0 || strcmp(name, "socket") == 0) {
+            static uint32_t s_sock = 0x100u;
+            stdcall_ret(cpu, 3, s_sock++);
+            return 1;
+        }
+        if (strcmp(name, "ord#2") == 0 || strcmp(name, "bind") == 0) { stdcall_ret(cpu, 3, 0u); return 1; }
+        if (strcmp(name, "ord#3") == 0 || strcmp(name, "closesocket") == 0) { stdcall_ret(cpu, 1, 0u); return 1; }
+        if (strcmp(name, "ord#6") == 0 || strcmp(name, "getsockname") == 0) {
+            uint32_t sa = arg32(cpu, 1), slen = arg32(cpu, 2);
+            if (sa) { memset(cpu->mem + sa, 0, 16); mem_w16(cpu, sa, 2u); mem_w16(cpu, sa + 2u, 0x8569u); mem_w32(cpu, sa + 4u, 0x0100007Fu); }
+            if (slen) mem_w32(cpu, slen, 16u);
+            stdcall_ret(cpu, 3, 0u);
+            return 1;
+        }
+        if (strcmp(name, "ord#7") == 0 || strcmp(name, "getsockopt") == 0 ||
+            strcmp(name, "ord#21") == 0 || strcmp(name, "setsockopt") == 0) { stdcall_ret(cpu, 5, 0u); return 1; }
+        if (strcmp(name, "ord#10") == 0 || strcmp(name, "inet_addr") == 0) { stdcall_ret(cpu, 1, 0x0100007Fu); return 1; }
+        if (strcmp(name, "ord#11") == 0 || strcmp(name, "inet_ntoa") == 0) {
+            static uint32_t s_ip_va = 0;
+            if (!s_ip_va) { s_ip_va = recomp_heap_alloc(cpu, 32u, 1); memcpy(cpu->mem + s_ip_va, "127.0.0.1", 10); }
+            stdcall_ret(cpu, 1, s_ip_va);
+            return 1;
+        }
+        if (strcmp(name, "ord#12") == 0 || strcmp(name, "ioctlsocket") == 0) { stdcall_ret(cpu, 3, 0u); return 1; }
+        if (strcmp(name, "ord#16") == 0 || strcmp(name, "recv") == 0 || strcmp(name, "ord#19") == 0 || strcmp(name, "send") == 0) {
+            stdcall_ret(cpu, 4, 0xFFFFFFFFu); return 1;
+        }
+        if (strcmp(name, "ord#17") == 0 || strcmp(name, "recvfrom") == 0 || strcmp(name, "ord#20") == 0 || strcmp(name, "sendto") == 0) {
+            stdcall_ret(cpu, 6, 0xFFFFFFFFu); return 1;
+        }
+        if (strcmp(name, "ord#18") == 0 || strcmp(name, "select") == 0) { stdcall_ret(cpu, 5, 0u); return 1; }
+        if (strcmp(name, "ord#22") == 0 || strcmp(name, "shutdown") == 0) { stdcall_ret(cpu, 2, 0u); return 1; }
+        if (strcmp(name, "ord#52") == 0 || strcmp(name, "gethostbyname") == 0) { stdcall_ret(cpu, 1, 0u); return 1; }
+        if (strcmp(name, "ord#57") == 0 || strcmp(name, "gethostname") == 0) {
+            uint32_t dst = arg32(cpu, 0), sz = arg32(cpu, 1);
+            if (dst && sz > 9) memcpy(cpu->mem + dst, "localhost", 10);
+            stdcall_ret(cpu, 2, 0u);
             return 1;
         }
     }
@@ -325,6 +604,10 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
             fprintf(stderr, "[steam-shim] Steam.dll!_f(\"%s\") -> 0x%08x\n", ver, iface);
             cdecl_ret(cpu, iface);
             return 1;
+        }
+        {
+            extern int recomp_dm_steam_c_export(RecompCpu *cpu, const char *name);
+            if (recomp_dm_steam_c_export(cpu, name)) return 1;
         }
         fprintf(stderr, "[steam-shim] %s!%s(arg0=0x%08x, arg1=0x%08x)\n",
                 dll, name, arg32(cpu, 0), arg32(cpu, 1));
@@ -353,11 +636,15 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         return 1;
     }
 
-    /* Direct3D 9 entry point (to be wired to full D3D9->Vulkan backend in Phase 2) */
+    /* Direct3D 9 -> Vulkan backend */
     if (strcasecmp(dll, "d3d9.dll") == 0 && strcmp(name, "Direct3DCreate9") == 0) {
-        fprintf(stderr, "[d3d9] Direct3DCreate9(sdk_ver=0x%08x) — Phase 2 D3D9->Vulkan hook!\n",
-                arg32(cpu, 0));
-        stdcall_ret(cpu, 1, 0u);
+        extern void     sc2_set_active_cpu(RecompCpu *cpu);
+        extern uint32_t sc2_d3d9_create(uint32_t sdk);
+        uint32_t sdk = arg32(cpu, 0);
+        sc2_set_active_cpu(cpu);
+        uint32_t obj = sc2_d3d9_create(sdk);
+        fprintf(stderr, "[d3d9] Direct3DCreate9(sdk_ver=0x%08x) -> 0x%08x\n", sdk, obj);
+        stdcall_ret(cpu, 1, obj);
         return 1;
     }
 

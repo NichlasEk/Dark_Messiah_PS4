@@ -36,6 +36,11 @@ set(RECOMP_RUNTIME_SOURCES
     runtime/recomp_com.c
     runtime/recomp_dm_shims.c
     runtime/recomp_dm_steam.c
+    runtime/d3d9/sc2_host_bridge.c
+    runtime/d3d9/sc2_d3d9.c
+    runtime/d3d9/sc2_d3d9v.c
+    runtime/d3d9/sc2_spv_pack.c
+    runtime/d3d9/sc2_attentes.c
 )
 
 add_executable(dark_messiah_recomp
@@ -45,11 +50,12 @@ add_executable(dark_messiah_recomp
 
 target_include_directories(dark_messiah_recomp PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/runtime"
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/d3d9"
     "${CMAKE_CURRENT_SOURCE_DIR}/hal"
     "${CMAKE_CURRENT_SOURCE_DIR}/generated"
 )
 
-target_compile_options(dark_messiah_recomp PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function)
+target_compile_options(dark_messiah_recomp PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare -Wno-missing-field-initializers)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED sdl2)

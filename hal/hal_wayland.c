@@ -11,6 +11,10 @@
 #define MAX_AUDIO_BUFS 256
 
 static SDL_Window *g_win = NULL;
+static SDL_Renderer *g_ren = NULL;
+static SDL_Texture *g_tex = NULL;
+static int g_tex_w = 0, g_tex_h = 0;
+static char g_screenshot_path[512] = "";
 static int g_width = 1280;
 static int g_height = 720;
 static int g_headless = 0;
@@ -141,7 +145,9 @@ static void sdl_audio_cb(void *userdata, Uint8 *stream, int len) {
  * Public HAL API
  * -------------------------------------------------------------------------- */
 int hal_init(int width, int height, const char *title, int headless, const char *screenshot_path, int max_frames) {
-    (void)screenshot_path;
+    if (screenshot_path && screenshot_path[0]) {
+        snprintf(g_screenshot_path, sizeof(g_screenshot_path), "%s", screenshot_path);
+    }
     g_width = width > 0 ? width : 1280;
     g_height = height > 0 ? height : 720;
     g_headless = headless;
@@ -174,12 +180,14 @@ int hal_init(int width, int height, const char *title, int headless, const char 
         title ? title : "Dark Messiah of Might and Magic (Native Wayland)",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         g_width, g_height,
-        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
     );
     if (!g_win) {
-        fprintf(stderr, "[hal-wayland] SDL_CreateWindow(VULKAN) failed: %s\n", SDL_GetError());
+        fprintf(stderr, "[hal-wayland] SDL_CreateWindow failed: %s\n", SDL_GetError());
         return -1;
     }
+    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!g_ren) g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
 
     SDL_AudioSpec want, have;
     memset(&want, 0, sizeof(want));
@@ -206,6 +214,8 @@ void hal_shutdown(void) {
         SDL_CloseAudioDevice(g_audio_dev);
         g_audio_dev = 0;
     }
+    if (g_tex) { SDL_DestroyTexture(g_tex); g_tex = NULL; }
+    if (g_ren) { SDL_DestroyRenderer(g_ren); g_ren = NULL; }
     if (g_win) {
         SDL_DestroyWindow(g_win);
         g_win = NULL;
@@ -264,6 +274,53 @@ void hal_poll_input(HalInput *out) {
     g_mouse_dy = 0;
     memcpy(out->mouse_btn, g_mouse_btn, sizeof(out->mouse_btn));
     out->quit_requested = g_quit;
+}
+
+/* Live Wayland presentation hooks called by runtime/d3d9/sc2_d3d9v.c on Present() */
+int hal_sc2_is_live_window(void) {
+    return (!g_headless && g_ren != NULL) || (g_screenshot_path[0] != '\0');
+}
+
+void hal_sc2_get_cursor(int *x, int *y) {
+    if (x) *x = g_mouse_x;
+    if (y) *y = g_mouse_y;
+}
+
+void hal_sc2_submit_frame(const uint8_t *rgba, int w, int h) {
+    if (!rgba || w <= 0 || h <= 0) return;
+    g_frame_count++;
+    if (g_frame_count == 1 || (g_frame_count % 60) == 0) {
+        fprintf(stderr, "[hal-wayland] Present frame #%d (%dx%d)\n", g_frame_count, w, h);
+    }
+    if (g_screenshot_path[0] && (g_frame_count == 1 || (g_max_frames > 0 && g_frame_count == g_max_frames))) {
+        FILE *f = fopen(g_screenshot_path, "wb");
+        if (f) {
+            fprintf(f, "P6\n%d %d\n255\n", w, h);
+            for (int i = 0; i < w * h; ++i) {
+                uint8_t rgb[3] = { rgba[i * 4 + 0], rgba[i * 4 + 1], rgba[i * 4 + 2] };
+                fwrite(rgb, 1, 3, f);
+            }
+            fclose(f);
+            fprintf(stderr, "[hal-wayland] Saved screenshot -> %s\n", g_screenshot_path);
+        }
+    }
+    if (!g_headless && g_ren) {
+        if (!g_tex || g_tex_w != w || g_tex_h != h) {
+            if (g_tex) SDL_DestroyTexture(g_tex);
+            g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            g_tex_w = w; g_tex_h = h;
+        }
+        if (g_tex) {
+            SDL_UpdateTexture(g_tex, NULL, rgba, w * 4);
+            SDL_RenderClear(g_ren);
+            SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
+            SDL_RenderPresent(g_ren);
+        }
+        pump_sdl_events();
+    }
+    if (g_max_frames > 0 && g_frame_count >= g_max_frames) {
+        g_quit = 1;
+    }
 }
 
 int hal_pop_win32_key(uint32_t *out_vk, int *out_down, int remove) {
