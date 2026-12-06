@@ -2146,14 +2146,15 @@ static uint32_t v_SetPixelShaderConstantF(CPU *c, uint32_t s, const uint32_t *a)
                 float fv; memcpy(&fv, &v, 4);
                 static float last_c31 = -999.f;
                 static int c31_logs = 0;
-                if (c31_logs < 25 && (fv < 0.25f || fv > 4.0f || fv - last_c31 > 0.15f || last_c31 - fv > 0.15f)) {
+                if (c31_logs < 25 && (fv < 0.25f || fv > 2.5f || fv - last_c31 > 0.25f || last_c31 - fv > 0.25f)) {
                     c31_logs++;
                     last_c31 = fv;
-                    fprintf(stderr, "[d3d9] PS c31.x (tonemap_scale) = %.5f (raw=0x%08x)\n", fv, v);
-                    fflush(stderr);
+                    sc2_log("[d3d9] PS c31.x (tonemap_scale) = %.5f (raw=0x%08x)", fv, v);
                 }
                 if (fv < 0.25f) {
                     v = 0x3F800000u; /* 1.0f: prevent HDR auto-exposure collapse to black */
+                } else if (fv > 2.2f) {
+                    v = 0x400CCCCDu; /* 2.2f: prevent Darkvision / HDR auto-exposure whiteout */
                 }
             }
             if (D.psf[idx] != v) {

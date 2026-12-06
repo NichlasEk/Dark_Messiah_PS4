@@ -132,6 +132,77 @@ static const uint8_t k_font8x8[95][8] = {
     {0x76,0xDC,0x00,0x00,0x00,0x00,0x00,0x00}, /* '~' */
 };
 
+/* Marlett symbol font 8x8 glyphs used by Source Engine VGUI2 for
+ * RadioButton circles/dot ('n','j','k','l','m','i'), CheckButton check ('a','b'),
+ * ScrollBar/ComboBox arrows ('3','4','5','6'), and Window buttons ('r','0','1','2'). */
+#define DM_HFONT_DEFAULT 0x65000001u
+#define DM_HFONT_MARLETT 0x65000002u
+
+static const uint8_t *dm_marlett_glyph(uint32_t ch) {
+    static const uint8_t g_radio_bg[8]  = {0x3C,0x7E,0xFF,0xFF,0xFF,0xFF,0x7E,0x3C}; /* 'n' */
+    static const uint8_t g_radio_tl[8]  = {0x3C,0x40,0x80,0x80,0x80,0x80,0x00,0x00}; /* 'j' */
+    static const uint8_t g_radio_br[8]  = {0x00,0x02,0x01,0x01,0x01,0x01,0x42,0x3C}; /* 'k' */
+    static const uint8_t g_radio_itl[8] = {0x00,0x3C,0x40,0x40,0x40,0x40,0x00,0x00}; /* 'l' */
+    static const uint8_t g_radio_ibr[8] = {0x00,0x00,0x02,0x02,0x02,0x02,0x3C,0x00}; /* 'm' */
+    static const uint8_t g_radio_dot[8] = {0x00,0x00,0x3C,0x3C,0x3C,0x3C,0x00,0x00}; /* 'i' / 'h' */
+    static const uint8_t g_check[8]     = {0x00,0x01,0x03,0x06,0x8C,0xD8,0x70,0x20}; /* 'a' / 'b' */
+    static const uint8_t g_box_bg[8]    = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}; /* 'g' */
+    static const uint8_t g_arr_l[8]     = {0x04,0x0C,0x1C,0x3C,0x1C,0x0C,0x04,0x00}; /* '3' */
+    static const uint8_t g_arr_r[8]     = {0x20,0x30,0x38,0x3C,0x38,0x30,0x20,0x00}; /* '4' */
+    static const uint8_t g_arr_u[8]     = {0x00,0x18,0x3C,0x7E,0xFF,0x00,0x00,0x00}; /* '5' */
+    static const uint8_t g_arr_d[8]     = {0x00,0x00,0xFF,0x7E,0x3C,0x18,0x00,0x00}; /* '6' */
+    static const uint8_t g_close[8]     = {0x00,0x42,0x24,0x18,0x18,0x24,0x42,0x00}; /* 'r' */
+    static const uint8_t g_min[8]       = {0x00,0x00,0x00,0x00,0x00,0x00,0x7E,0x7E}; /* '0' */
+    static const uint8_t g_max[8]       = {0x7E,0x7E,0x42,0x42,0x42,0x42,0x7E,0x00}; /* '1' */
+    static const uint8_t g_rest[8]      = {0x3E,0x22,0x7A,0x4A,0x4E,0x42,0x7E,0x00}; /* '2' */
+    switch (ch) {
+        case 'n': return g_radio_bg;
+        case 'j': return g_radio_tl;
+        case 'k': return g_radio_br;
+        case 'l': return g_radio_itl;
+        case 'm': return g_radio_ibr;
+        case 'i': case 'h': return g_radio_dot;
+        case 'a': case 'b': return g_check;
+        case 'g': return g_box_bg;
+        case '3': return g_arr_l;
+        case '4': return g_arr_r;
+        case '5': return g_arr_u;
+        case '6': return g_arr_d;
+        case 'r': return g_close;
+        case '0': return g_min;
+        case '1': return g_max;
+        case '2': return g_rest;
+        default: return NULL;
+    }
+}
+
+static int dm_is_marlett_name_a(const char *s) {
+    if (!s) return 0;
+    return strcasecmp(s, "Marlett") == 0;
+}
+
+static int dm_is_marlett_name_w(RecompCpu *cpu, uint32_t va) {
+    if (!va) return 0;
+    char buf[32];
+    int i = 0;
+    for (; i < 31; ++i) {
+        uint16_t w = mem_r16(cpu, va + (uint32_t)i * 2u);
+        buf[i] = (w < 128u) ? (char)w : '?';
+        if (w == 0u) break;
+    }
+    buf[i] = '\0';
+    return dm_is_marlett_name_a(buf);
+}
+
+uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va) {
+    const char *face = face_va ? (const char *)(cpu->mem + face_va) : NULL;
+    return dm_is_marlett_name_a(face) ? DM_HFONT_MARLETT : DM_HFONT_DEFAULT;
+}
+
+uint32_t dm_gdi_create_font_w(RecompCpu *cpu, uint32_t face_va) {
+    return dm_is_marlett_name_w(cpu, face_va) ? DM_HFONT_MARLETT : DM_HFONT_DEFAULT;
+}
+
 /* GDI DIBSection + Memory DC tracking for VGUI ExtTextOutW/A & TextOutA/W */
 #define DM_MAX_DIBS 2048
 #define DM_MAX_DCS  2048
@@ -149,6 +220,7 @@ typedef struct {
 typedef struct {
     uint32_t hdc;
     uint32_t selected_dib;
+    uint32_t selected_font;
     uint32_t text_color; /* COLORREF 0x00BBGGRR */
     uint32_t bk_color;   /* COLORREF 0x00BBGGRR */
     uint32_t bk_mode;    /* 1=TRANSPARENT, 2=OPAQUE */
@@ -181,6 +253,7 @@ uint32_t dm_gdi_create_dc(void) {
             g_dm_dcs[i].in_use = 1;
             g_dm_dcs[i].hdc = g_dm_next_dc++;
             g_dm_dcs[i].selected_dib = 0;
+            g_dm_dcs[i].selected_font = DM_HFONT_DEFAULT;
             g_dm_dcs[i].text_color = 0x00FFFFFFu;
             g_dm_dcs[i].bk_color = 0x00000000u;
             g_dm_dcs[i].bk_mode = 2u; /* OPAQUE */
@@ -227,10 +300,17 @@ uint32_t dm_gdi_create_dib(RecompCpu *cpu, uint32_t pbmi, uint32_t ppbits) {
 
 uint32_t dm_gdi_select_object(uint32_t hdc, uint32_t hobj) {
     DmGdiDc *dc = dm_find_dc(hdc);
-    if (dc && dm_find_dib(hobj)) {
-        uint32_t prev = dc->selected_dib ? dc->selected_dib : 0x64000001u;
-        dc->selected_dib = hobj;
-        return prev;
+    if (dc) {
+        if ((hobj & 0xFFFF0000u) == 0x65000000u) {
+            uint32_t prev = dc->selected_font ? dc->selected_font : DM_HFONT_DEFAULT;
+            dc->selected_font = hobj;
+            return prev;
+        }
+        if (dm_find_dib(hobj)) {
+            uint32_t prev = dc->selected_dib ? dc->selected_dib : 0x64000001u;
+            dc->selected_dib = hobj;
+            return prev;
+        }
     }
     return 0x64000001u;
 }
@@ -320,11 +400,18 @@ void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
         uint32_t ch = is_wide ? (uint32_t)mem_r16(cpu, str_va + i * 2u)
                               : (uint32_t)cpu->mem[str_va + i];
         if (ch == 0u) break;
-        uint32_t idx = (ch >= 0x20u && ch <= 0x7Eu) ? (ch - 0x20u) : ('?' - 0x20u);
+        const uint8_t *glyph = NULL;
+        if (dc && dc->selected_font == DM_HFONT_MARLETT) {
+            glyph = dm_marlett_glyph(ch);
+        }
+        if (!glyph) {
+            uint32_t idx = (ch >= 0x20u && ch <= 0x7Eu) ? (ch - 0x20u) : ('?' - 0x20u);
+            glyph = k_font8x8[idx];
+        }
         int32_t gx = x + (int32_t)(i * 8u);
         int32_t gy = y + y_pad;
         for (int row = 0; row < 8; ++row) {
-            uint8_t bits = k_font8x8[idx][row];
+            uint8_t bits = glyph[row];
             for (int col = 0; col < 8; ++col) {
                 if (bits & (0x80u >> col)) {
                     dm_dib_put_pixel(cpu, dib, gx + col, gy + row, fg, 1);
@@ -708,11 +795,12 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         return 1;
     }
     if (strcmp(name, "CreateFontW") == 0) {
-        stdcall_ret(cpu, 14, 0x65000001u);
+        stdcall_ret(cpu, 14, dm_gdi_create_font_w(cpu, arg32(cpu, 13)));
         return 1;
     }
     if (strcmp(name, "CreateFontIndirectW") == 0) {
-        stdcall_ret(cpu, 1, 0x65000001u);
+        uint32_t lplf = arg32(cpu, 0);
+        stdcall_ret(cpu, 1, dm_gdi_create_font_w(cpu, lplf ? (lplf + 28u) : 0u));
         return 1;
     }
     if (strcmp(name, "ExtTextOutW") == 0) {
@@ -759,8 +847,9 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         return 1;
     }
     if (strcmp(name, "GetTextFaceA") == 0) {
-        uint32_t n = arg32(cpu, 1), dst = arg32(cpu, 2);
-        const char *face = "Arial";
+        uint32_t hdc = arg32(cpu, 0), n = arg32(cpu, 1), dst = arg32(cpu, 2);
+        DmGdiDc *dc = dm_find_dc(hdc);
+        const char *face = (dc && dc->selected_font == DM_HFONT_MARLETT) ? "Marlett" : "Arial";
         uint32_t len = (uint32_t)strlen(face) + 1u;
         if (dst && n >= len) memcpy(cpu->mem + dst, face, len);
         stdcall_ret(cpu, 3, len);
@@ -867,10 +956,15 @@ int recomp_dm_dispatch(RecompCpu *cpu, const char *dll, const char *name) {
         } else if (!buf || cbbuf == 0u) {
             stdcall_ret(cpu, 7, need);
         } else {
-            uint32_t idx = (uch >= 0x20u && uch <= 0x7Eu) ? (uch - 0x20u) : ('?' - 0x20u);
+            DmGdiDc *dc = dm_find_dc(arg32(cpu, 0));
+            const uint8_t *glyph = (dc && dc->selected_font == DM_HFONT_MARLETT) ? dm_marlett_glyph(uch) : NULL;
+            if (!glyph) {
+                uint32_t idx = (uch >= 0x20u && uch <= 0x7Eu) ? (uch - 0x20u) : ('?' - 0x20u);
+                glyph = k_font8x8[idx];
+            }
             uint8_t tmp[64];
             for (int y = 0; y < 8; ++y) {
-                uint8_t row = k_font8x8[idx][y];
+                uint8_t row = glyph[y];
                 for (int x = 0; x < 8; ++x) {
                     tmp[y * 8 + x] = (row & (0x80u >> x)) ? 0x40u : 0x00u;
                 }

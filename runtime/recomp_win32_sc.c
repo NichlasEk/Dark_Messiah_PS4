@@ -1714,8 +1714,17 @@ extern void recomp_files_unlock(void);
     }
     if (strcmp(name, "GetCurrentObject") == 0) { sc_stdcall_ret(cpu, 2, 0x64000001u); return 1; }
     if (strcmp(name, "GetObjectA") == 0) { sc_stdcall_ret(cpu, 3, 0); return 1; }
-    if (strcmp(name, "CreateFontA") == 0) { sc_stdcall_ret(cpu, 14, 0x65000001u); return 1; }
-    if (strcmp(name, "CreateFontIndirectA") == 0) { sc_stdcall_ret(cpu, 1, 0x65000001u); return 1; }
+    if (strcmp(name, "CreateFontA") == 0) {
+        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va);
+        sc_stdcall_ret(cpu, 14, dm_gdi_create_font_a(cpu, sc_arg32(cpu, 13)));
+        return 1;
+    }
+    if (strcmp(name, "CreateFontIndirectA") == 0) {
+        extern uint32_t dm_gdi_create_font_a(RecompCpu *cpu, uint32_t face_va);
+        uint32_t lplf = sc_arg32(cpu, 0);
+        sc_stdcall_ret(cpu, 1, dm_gdi_create_font_a(cpu, lplf ? (lplf + 28u) : 0u));
+        return 1;
+    }
     if (strcmp(name, "SetTextColor") == 0) {
         extern uint32_t dm_gdi_set_text_color(uint32_t hdc, uint32_t color);
         sc_stdcall_ret(cpu, 2, dm_gdi_set_text_color(sc_arg32(cpu, 0), sc_arg32(cpu, 1)));

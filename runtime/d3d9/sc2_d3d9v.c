@@ -2827,6 +2827,7 @@ static void ps4_flip_submit(uint32_t img_idx, VkFence fence) {
 static int ps4_swapchain_present(int id) {
     if (!ps4_swapchain_init() || id < 0 || id >= V.nc) return soumettre();
     extern void hal_sc2_get_cursor(int *x, int *y) __attribute__((weak));
+    extern int  hal_sc2_cursor_visible(void) __attribute__((weak));
     ps4_flip_wait_idle();
     g_ps4_wd_phase = "vkAcquireNextImageKHR";
     uint32_t img_idx = 0;
@@ -2858,7 +2859,7 @@ static int ps4_swapchain_present(int id) {
     vkCmdSetViewport(CB, 0, 1, &vp);
     vkCmdSetScissor(CB, 0, 1, &sc);
     vkCmdDraw(CB, 3, 1, 0, 0);
-    if (P4.cursor_pipe && hal_sc2_get_cursor) {
+    if (P4.cursor_pipe && hal_sc2_get_cursor && (!hal_sc2_cursor_visible || hal_sc2_cursor_visible())) {
         int mx, my;
         hal_sc2_get_cursor(&mx, &my);
         VkViewport pointer = { mx * (1920.0f / 1280.0f), my * (1080.0f / 720.0f),
@@ -3314,6 +3315,27 @@ static int prets5(void)
         return 0;
     }
     /* factices : blanc opaque, pour un sampler sans texture exploitable */
+#ifdef __PS4__
+    /* vulkan-ps4 vkCmdClearColorImage only supports 2D arrayLayers=1, and patch-spirv-ps4.py
+     * rewrites all Cube/3D samplers to 2D. Create one 1x1 2D white dummy and share it so
+     * vkCmdClearColorImage succeeds (no VkResult -8 aborting the startup CB!). */
+    if (image_creer(VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, 1, 0, &R.fimg[0], &R.fmem[0])) {
+        LOG("[VK] prets5: PS4 2D dummy image failed");
+        return 0;
+    }
+    VkClearColorValue blanc = { .float32 = { 1, 1, 1, 1 } };
+    VkImageSubresourceRange sr0 = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    vkCmdClearColorImage(CB, R.fimg[0], VK_IMAGE_LAYOUT_GENERAL, &blanc, 1, &sr0);
+    VkImageViewCreateInfo vi0 = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = R.fimg[0],
+                                  .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM,
+                                  .subresourceRange = sr0 };
+    if ((pr_r = vkCreateImageView(V.dev, &vi0, NULL, &R.fvue[0]))) {
+        LOG("[VK] prets5: PS4 2D dummy view failed (%d)", (int)pr_r);
+        return 0;
+    }
+    R.fimg[1] = R.fimg[2] = R.fimg[0];
+    R.fvue[1] = R.fvue[2] = R.fvue[0];
+#else
     static const VkImageType ty[3] = { VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_3D };
     static const VkImageViewType vt[3] = { VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_VIEW_TYPE_CUBE, VK_IMAGE_VIEW_TYPE_3D };
     for (int k = 0; k < 3; k++) {
@@ -3336,6 +3358,7 @@ static int prets5(void)
             R.fvue[k] = R.fvue[0];
         }
     }
+#endif
     barriere();
     R.pret = 1;
     R.epoque = 1;                             /* passe 10r : 0 = « jamais envoyé » pour cblk[] */
@@ -3771,10 +3794,12 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
 {
     if (!V.actif || !w || !h) return -1;
 #ifdef __PS4__
-    if (genre != 2) return -1; /* vulkan-ps4 only supports 2D mipLevels=1 uploads */
+    if (genre != 2 && genre != 3 && genre != 4) return -1; /* vulkan-ps4: 2D, Cube(face 0), 3D LUT(diagonal 2D slice), mipLevels=1 */
     niveaux = 1;
-#endif
+    uint32_t faces = 1;
+#else
     uint32_t faces = genre == 3 ? 6 : 1;                       /* cube (passe 7l) : 6 faces × chaîne, ordre DDS */
+#endif
     pthread_mutex_lock(&g_mu);
     int id = -1;
     if (!prets5()) goto fin;
@@ -3782,10 +3807,12 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
     const int cached = tex_trouver(cle);
     if (cached >= 0) {
         const tex5 *entry = &R.t[cached];
+        uint32_t ch = (genre == 3) ? w : h;
+        uint32_t cd = (genre == 4) ? d : 1u;
         if (entry->img && entry->vue && entry->gen == gen && gen != ~0u &&
-            entry->w == w && entry->h == h && entry->fmt == fmt &&
-            entry->genre == 2 && entry->d == 1 && entry->niv == 1 &&
-            donnees && taille >= taille_niveau(fmt, w, h, 1)) {
+            entry->w == w && entry->h == ch && entry->fmt == fmt &&
+            entry->genre == genre && entry->d == cd && entry->niv == 1 &&
+            donnees && taille >= taille_niveau(fmt, w, ch, cd)) {
             ++g_ps4_perf.texture_reuses;
             id = cached;
             goto fin;
@@ -3829,14 +3856,24 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
     }
     if (!t->img) {
         t->genre = genre; t->w = w; t->h = h; t->d = d; t->fmt = fmt; t->vf = ft.vf; t->niv = niveaux; t->conv = ft.conv;
-        if (image_creer(genre == 4 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D, ft.vf, w, h, d, niveaux, faces,
-                        genre == 3 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0, &t->img, &t->mem)) {
+#ifdef __PS4__
+        VkImageType img_type = VK_IMAGE_TYPE_2D;
+        VkImageViewType view_type = VK_IMAGE_VIEW_TYPE_2D;
+        VkImageCreateFlags img_flags = 0;
+        uint32_t img_depth = 1u;
+#else
+        VkImageType img_type = genre == 4 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+        VkImageViewType view_type = genre == 4 ? VK_IMAGE_VIEW_TYPE_3D : genre == 3 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D;
+        VkImageCreateFlags img_flags = genre == 3 ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+        uint32_t img_depth = d;
+#endif
+        if (image_creer(img_type, ft.vf, w, h, img_depth, niveaux, faces, img_flags, &t->img, &t->mem)) {
             tex_retirer(id);
             if (id == R.nt - 1) R.nt--; else { t->cle = CLE_MORTE; g_tex_libres[g_ntex_libres++] = id; }   /* V5.1 */
             id = -1; goto fin;
         }
         VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->img,
-                                     .viewType = genre == 4 ? VK_IMAGE_VIEW_TYPE_3D : genre == 3 ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,
+                                     .viewType = view_type,
                                      .format = ft.vf, .components = ft.cm,
                                      .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, niveaux, 0, faces } };
         vkCreateImageView(V.dev, &vi, NULL, &t->vue);
@@ -3860,13 +3897,47 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
             for (uint32_t k = 0; k < niveaux && ok; k++) {
                 uint32_t lw = lvl5(w, k), lh = lvl5(h, k), ld = lvl5(d, k), tn = taille_niveau(fmt, lw, lh, ld);
                 VkDeviceSize o;
+                uint32_t ext_d = ld;
+#ifdef __PS4__
+                if (genre == 4 && ld > 1u) {
+                    /* Project 3D ColorCorrection LUT (e.g. 32x32x32 Darkvision) to a 2D diagonal slice
+                     * z = (x/w + y/h)/2 * d so dark/mid/bright scene tones map to the real LUT colors
+                     * when sampled via 2D coord.xy (patch-spirv-ps4.py). */
+                    o = anneau(NULL, (VkDeviceSize)lw * lh * 4, 16);
+                    if (o == ~(VkDeviceSize)0) { ok = 0; }
+                    else {
+                        uint8_t *vol = (uint8_t *)malloc((size_t)lw * lh * ld * 4u);
+                        if (!vol) { ok = 0; }
+                        else {
+                            if (ft.conv) {
+                                if (vers_rgba(fmt, src, lw, lh, ld, vol)) ok = 0;
+                            } else {
+                                memcpy(vol, src, (size_t)lw * lh * ld * 4u);
+                            }
+                            if (ok) {
+                                uint8_t *dst2d = R.anneau_ptr + o;
+                                for (uint32_t yy = 0; yy < lh; ++yy) {
+                                    for (uint32_t xx = 0; xx < lw; ++xx) {
+                                        uint32_t zz = ((xx * ld / lw) + (yy * ld / lh)) / 2u;
+                                        if (zz >= ld) zz = ld - 1u;
+                                        memcpy(dst2d + ((size_t)yy * lw + xx) * 4u,
+                                               vol + (((size_t)zz * lh + yy) * lw + xx) * 4u, 4u);
+                                    }
+                                }
+                            }
+                            free(vol);
+                        }
+                    }
+                    ext_d = 1u;
+                } else
+#endif
                 if (ft.conv) {
                     o = anneau(NULL, (VkDeviceSize)lw * lh * ld * 4, 16);
                     if (o != ~(VkDeviceSize)0 && vers_rgba(fmt, src, lw, lh, ld, R.anneau_ptr + o)) ok = 0;
                 } else o = anneau(src, tn, 16);
                 if (o == ~(VkDeviceSize)0) ok = 0;
                 rg[nrg++] = (VkBufferImageCopy){ .bufferOffset = o, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, k, f, 1 },
-                                                 .imageExtent = { lw, lh, ld } };
+                                                 .imageExtent = { lw, lh, ext_d } };
                 src += tn;
             }
         }

@@ -525,6 +525,8 @@ void hal_poll_input(HalInput *out) {
     int l2_held = ok && ((b & ORBIS_PAD_BUTTON_L2) || pad.analogButtons.l2 > 80);
     int r2_held = ok && ((b & ORBIS_PAD_BUTTON_R2) || pad.analogButtons.r2 > 80);
     static int s_prev_r2_btn = 0, s_prev_l2_btn = 0;
+    static int s_sprint_latched = 0;
+    static int s_prev_sprint_sent = 0;
     static uint32_t s_prev_wasd_mask = 0;
 
     if (g_fps_mode) {
@@ -589,18 +591,31 @@ void hal_poll_input(HalInput *out) {
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_SQUARE,    'E',  0); /* E = Use */
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_R1,        'F',  0); /* F = Kick */
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_L1,        0x11, 0); /* Ctrl = Crouch */
-        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_L3,        0x10, 0); /* Shift = Sprint */
+        if ((b & ORBIS_PAD_BUTTON_L3) && !(g_prev_buttons & ORBIS_PAD_BUTTON_L3)) {
+            s_sprint_latched = !s_sprint_latched;
+        }
+        if (s_sprint_latched != s_prev_sprint_sent) {
+            s_prev_sprint_sent = s_sprint_latched;
+            push_win32_key(0x10, s_sprint_latched); /* Shift = latching Sprint toggle */
+        }
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_TRIANGLE,  'O',  0); /* O = Objectives */
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_CIRCLE,    0x09, 0); /* Tab = Char sheet */
         edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_OPTIONS,   0x1B, 0x1B); /* ESC = Pause */
-        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_UP,        0x75, 0); /* F6 = QuickSave */
-        edge_vk_char(g_prev_buttons, b, ORBIS_PAD_BUTTON_DOWN,      0x78, 0); /* F9 = QuickLoad */
+        /* D-Pad Up/Down unbound from QuickSave/QuickLoad to prevent accidental triggers;
+         * use Options -> Save Game / Load Game in the Pause menu instead. */
         if ((b & ORBIS_PAD_BUTTON_LEFT) && !(g_prev_buttons & ORBIS_PAD_BUTTON_LEFT))
             recomp_post_win32_msg(0, 0x020Au, ((uint32_t)(120 & 0xFFFF) << 16), lp);
         if ((b & ORBIS_PAD_BUTTON_RIGHT) && !(g_prev_buttons & ORBIS_PAD_BUTTON_RIGHT))
             recomp_post_win32_msg(0, 0x020Au, ((uint32_t)((-120) & 0xFFFF) << 16), lp);
     } else {
-        /* Release any held WASD keys when leaving FPS mode */
+        /* Release any held WASD keys & latched sprint when leaving FPS mode */
+        if (s_sprint_latched || s_prev_sprint_sent) {
+            s_sprint_latched = 0;
+            if (s_prev_sprint_sent) {
+                s_prev_sprint_sent = 0;
+                push_win32_key(0x10, 0);
+            }
+        }
         if (s_prev_wasd_mask) {
             edge_vk_char(s_prev_wasd_mask, 0u, 1u, 'W', 0);
             edge_vk_char(s_prev_wasd_mask, 0u, 2u, 'S', 0);
@@ -803,7 +818,7 @@ int hal_present(void) {
         g_cur_scanout = dst_base;
         ovl_render_menu(ovl_draw_rect_1080p);
         g_cur_scanout = NULL;
-    } else {
+    } else if (!g_fps_mode) {
         /* Draw crisp Terran-green RTS arrow cursor on PS4 1080p scanout */
         static const uint16_t k_cur_mask[16] = {
             0x8000,0xC000,0xE000,0xF000,0xF800,0xFC00,0xFE00,0xFF00,
@@ -1069,6 +1084,10 @@ int hal_sc2_pop_win32_msg(uint32_t *msg, uint32_t *wp, uint32_t *lp) {
 void hal_sc2_get_cursor(int *x, int *y) {
     if (x) *x = g_mouse_x;
     if (y) *y = g_mouse_y;
+}
+
+int hal_sc2_cursor_visible(void) {
+    return !g_fps_mode;
 }
 
 uint16_t hal_sc2_get_key_state(int vk) {
