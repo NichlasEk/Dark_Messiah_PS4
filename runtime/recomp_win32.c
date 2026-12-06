@@ -147,7 +147,13 @@ int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int
         if (!found) {
             snprintf(out + cur, out_sz - cur, "/%s", comp);
             if (!for_write) {
-                /* Keep going in case caller checks stat */
+                /* Parent component does not exist on disk — no child can exist; append rest and exit */
+                const char *rest = strtok_r(NULL, "", &tok_save);
+                if (rest && *rest) {
+                    size_t c2 = strlen(out);
+                    snprintf(out + c2, out_sz - c2, "/%s", rest);
+                }
+                return -1;
             }
         }
         comp = strtok_r(NULL, "/", &tok_save);
@@ -1211,7 +1217,9 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         extern int recomp_is_loaded_module_base(uint32_t base);
         uint32_t lifted = recomp_find_export_by_base(hmod, fn);
         if (lifted != 0) {
-            fprintf(stderr, "[win32] GetProcAddress(0x%08x, \"%s\") -> lifted 0x%08x\n", hmod, fn, lifted);
+            if (strcmp(fn, "CreateInterface") != 0) {
+                fprintf(stderr, "[win32] GetProcAddress(0x%08x, \"%s\") -> lifted 0x%08x\n", hmod, fn, lifted);
+            }
             stdcall_ret(cpu, 2, lifted);
             return;
         }

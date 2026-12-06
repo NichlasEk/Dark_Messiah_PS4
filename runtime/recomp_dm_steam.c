@@ -408,7 +408,28 @@ static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode
         return 0u;
     }
 
-    /* 1. Try loose file on disk */
+    /* Fast-path: for read-only VPK assets (outside mutable cfg/save dirs), check O(1) VPK hash table FIRST
+     * to avoid tens of thousands of loose-disk opendir()/stat() syscalls during level loading. */
+    int prefer_disk = for_write ||
+        strncmp(norm, "mm/cfg/", 7) == 0 || strncmp(norm, "mm/save/", 8) == 0 ||
+        strncmp(norm, "cfg/", 4) == 0 || strncmp(norm, "save/", 5) == 0;
+    if (!prefer_disk) {
+        vpk_ensure_loaded();
+        const VpkEntry *ve = vpk_find(norm);
+        if (ve) {
+            SteamFileSlot *sf = &g_sfiles[slot_idx];
+            memset(sf, 0, sizeof(*sf));
+            sf->active = 1;
+            sf->is_vpk = 1;
+            sf->vpk = ve;
+            sf->size = (uint32_t)ve->preload_len + ve->length;
+            if (p_size) mem_w32(cpu, p_size, sf->size);
+            write_steam_error(cpu, p_err, 0);
+            return (uint32_t)slot_idx;
+        }
+    }
+
+    /* Try loose file on disk */
     char host_path[1024];
     if (recomp_resolve_game_path(raw_name, host_path, sizeof(host_path), for_write) == 0) {
         const char *cmode = for_write ? (strchr(mode, 'a') ? "ab" : "wb") : "rb";
@@ -429,8 +450,8 @@ static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode
         }
     }
 
-    /* 2. Try VPK (read-only) */
-    if (!for_write) {
+    /* Fallback to VPK if prefer_disk didn't find a loose file */
+    if (!for_write && prefer_disk) {
         vpk_ensure_loaded();
         const VpkEntry *ve = vpk_find(norm);
         if (ve) {
@@ -530,6 +551,22 @@ static uint32_t steam_stat_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_info
     const char *bn = strrchr(norm, '/');
     snprintf(ent.name, sizeof(ent.name), "%s", bn ? bn + 1 : norm);
 
+    /* Check O(1) VPK hash table first for non-mutable paths to avoid loose-disk opendir() overhead */
+    int prefer_disk =
+        strncmp(norm, "mm/cfg/", 7) == 0 || strncmp(norm, "mm/save/", 8) == 0 ||
+        strncmp(norm, "cfg/", 4) == 0 || strncmp(norm, "save/", 5) == 0;
+    if (!prefer_disk) {
+        vpk_ensure_loaded();
+        const VpkEntry *ve = vpk_find(norm);
+        if (ve) {
+            ent.is_dir = 0;
+            ent.size = (uint32_t)ve->preload_len + ve->length;
+            ent.is_local = 1;
+            write_elem_info(cpu, p_info, &ent);
+            write_steam_error(cpu, p_err, 0);
+            return 0u;
+        }
+    }
     char host_path[1024];
     struct stat st;
     if (recomp_resolve_game_path(raw, host_path, sizeof(host_path), 0) == 0 && stat(host_path, &st) == 0) {
@@ -540,15 +577,17 @@ static uint32_t steam_stat_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_info
         write_steam_error(cpu, p_err, 0);
         return 0u;
     }
-    vpk_ensure_loaded();
-    const VpkEntry *ve = vpk_find(norm);
-    if (ve) {
-        ent.is_dir = 0;
-        ent.size = (uint32_t)ve->preload_len + ve->length;
-        ent.is_local = 1;
-        write_elem_info(cpu, p_info, &ent);
-        write_steam_error(cpu, p_err, 0);
-        return 0u;
+    if (prefer_disk) {
+        vpk_ensure_loaded();
+        const VpkEntry *ve = vpk_find(norm);
+        if (ve) {
+            ent.is_dir = 0;
+            ent.size = (uint32_t)ve->preload_len + ve->length;
+            ent.is_local = 1;
+            write_elem_info(cpu, p_info, &ent);
+            write_steam_error(cpu, p_err, 0);
+            return 0u;
+        }
     }
     write_steam_error(cpu, p_err, 1); /* eSteamErrorUnknown / not found (not 5=EOF/busy) */
     return 0xFFFFFFFFu;
