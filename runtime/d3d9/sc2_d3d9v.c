@@ -2967,7 +2967,7 @@ int d3dv_present(int id, const char *chemin, double moy[3])
     {
         static uint32_t s_ps4_last_flip = 0;
         uint32_t now_ms = hal_get_time_ms ? hal_get_time_ms() : 0u;
-        uint32_t interval_ms = (R.npipe < 10) ? 200u : 0u;
+        uint32_t interval_ms = 0u; /* Never throttle flips: Bink videos only use 1 pipeline (npipe=1) and run at 25/30 FPS! */
         if (V.n_present <= 5 || V.n_present == 20 || (V.n_present % 250) == 0) {
             LOG("[VK-PS4] present #%llu (npipe=%d, reels=%llu, dt=%u)",
                 (unsigned long long)V.n_present, R.npipe, (unsigned long long)R.n_reels, now_ms - s_ps4_last_flip);
