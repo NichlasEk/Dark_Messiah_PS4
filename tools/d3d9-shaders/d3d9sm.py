@@ -104,6 +104,16 @@ def decoder(code):
             i += 1 + n
             continue
         op, ln = t & 0xFFFF, (t >> 24) & 0xF
+        if ver[0] < 2 and ln == 0:
+            if op == 81:                        # def: dst + 4 floats
+                ln = 5
+            elif op == 31:                      # dcl: usage + dst
+                ln = 2
+            elif op in (0, 0xFFFD):             # nop / phase
+                ln = 0
+            else:
+                while i + 1 + ln < len(w) and (w[i + 1 + ln] & 0x80000000):
+                    ln += 1
         ins = Instr(op, (t >> 16) & 0xFF)
         args = list(w[i + 1:i + 1 + ln])
         i += 1 + ln
@@ -132,8 +142,11 @@ def decoder(code):
                 ins.pred = src(args[j]); j += 1
             while j < len(args):
                 p = src(args[j]); j += 1
-                if (args[j - 1] >> 13) & 1 and j < len(args) and (args[j] >> 31) & 1:
-                    p.rel = src(args[j]); j += 1
+                if (args[j - 1] >> 13) & 1:
+                    if ver[0] < 2:
+                        p.rel = src(0xB0000000)
+                    elif j < len(args) and (args[j] >> 31) & 1:
+                        p.rel = src(args[j]); j += 1
                 ins.srcs.append(p)
         out.append(ins)
     return ps, ver, out, comments

@@ -55,8 +55,8 @@ class Traducteur:
     def __init__(self, code, ombres=()):
         self.ombres = set(ombres)  # 7v3 : slots lus en Dref (variante « ombres »)
         self.ps, self.ver, self.ins, self.com = sm.decoder(code)
-        if self.ver[0] < 2:
-            raise NonGere('SM1')
+        if self.ver[0] < 2 and self.ps:
+            raise NonGere('SM1 PS')
         self.defs = {}           # c n → vec4 littéral
         self.defi, self.defb = {}, {}
         self.entrees = []        # VS : (reg, usage, idx) ; PS : (reg, usage, idx)
