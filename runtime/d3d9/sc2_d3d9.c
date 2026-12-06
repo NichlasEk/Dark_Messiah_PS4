@@ -119,7 +119,7 @@ static uint32_t fmt_bpp(uint32_t f)
     case 20: return 3;                                  /* R8G8B8 */
     case 23: case 24: case 25: case 26: case 29: case 30: case 51: case 80: case 81: return 2;
     case 28: case 41: case 50: return 1;                /* A8, P8, L8 */
-    case 113: case 115: return 8; case 116: return 16;  /* A16B16G16R16F, G32R32F, A32B32G32R32F */
+    case 36: case 113: case 115: return 8; case 116: return 16;  /* A16B16G16R16, A16B16G16R16F, G32R32F, A32B32G32R32F */
     case 111: return 2; case 114: return 4;             /* R16F, R32F (passe 7l : 114/115 étaient pris pour R16F/G16R16F) */
     case 101: case 102: return 8;                       /* (rares) */
     default: return 4;

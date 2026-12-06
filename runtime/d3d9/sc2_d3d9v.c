@@ -3535,7 +3535,7 @@ static uint32_t bpp_d3d(uint32_t f)
     case 28: case 50: case 27: return 1;
     case 23: case 24: case 25: case 26: case 30: case 51: case 111: return 2;
     case 20: return 3;
-    case 113: case 115: return 8;
+    case 36: case 113: case 115: return 8;
     case 116: return 16;
     default: return 4;
     }
