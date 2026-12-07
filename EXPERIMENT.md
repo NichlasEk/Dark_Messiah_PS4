@@ -176,3 +176,31 @@ Physical reflection appearance remains unverified.
 Occlusion lifetime review: full-queue waits now preserve the completed serial
 before fences can be reset. The integration test also covers readback followed
 by unrelated drawing before querying the previous result. Both Vulkan modes pass.
+
+# Follow-up 4 — measured CPU hotspot
+
+A bounded native l00 perf capture found engine.dll's locale-aware lowercase
+helper `202b15af` and case-insensitive comparison `202ca80d` among the largest
+hotspots (9.71% and 5.64% of weighted samples over the capture; 5.37% and 4.40%
+of samples in its last 20 seconds). The frame limit did not stop that initial
+headless run without readback; it was explicitly stopped after profiling.
+
+Added a narrow fast path for the exact ASCII branch of `202b15af`, selected by
+the guest locale flags. Other locale/character combinations fall back to the
+original lifted body. The post-lift step fingerprints the original body and
+refuses mismatched code. It preserves registers, flags and stack position;
+dead callee stack scratch is no longer written in the fast path.
+
+`python3 tests/test_hotpaths.py` passes 389 exact register/flag comparisons in
+both normal and PS4 memory-access configurations, plus unchanged fallback
+state. Ten million host calls: 0.150 -> 0.062 s (normal), 0.144 -> 0.083 s (PS4
+memory configuration on the host). These are not Jaguar measurements.
+
+A single sequential native A/B pair, each 600 presents in l00:
+- Baseline: 28.906 CPU seconds, 161.344 billion instructions, 55,992 scene draws.
+- Fast path: 26.267 CPU seconds, 150.463 billion instructions, 56,009 scene draws.
+- Approximately 9.1% less CPU time and 6.7% fewer instructions in this pair.
+Both exited 0 after the process-lifetime guest arena fix; the previous exit
+use-after-free no longer appeared. This includes startup, is not a deterministic
+replay, and does not establish a PS4 FPS gain. Existing physical Eyes-Fix1 logs
+remain the hardware baseline. Raw evidence: `followups/stage4/`.

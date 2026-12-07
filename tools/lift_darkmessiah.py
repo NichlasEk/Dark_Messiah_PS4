@@ -128,6 +128,8 @@ def main():
 
     print(f"[dm-lift] Lifting {len(dll_list)} DLLs into {args.out} ({chunks} chunks)...")
     subprocess.run(cmd, check=True)
+    from dm_hotpaths import apply
+    apply(args.out)
 
 
 if __name__ == "__main__":
