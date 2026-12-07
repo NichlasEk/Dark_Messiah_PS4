@@ -1366,9 +1366,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         }
         /* Optional unloaded Source tool / legacy shader DLLs -> return NULL */
         if (strstr(dname, "hammer") || strstr(dname, "p4lib") ||
-            strstr(dname, "stdshader_dbg") || strstr(dname, "stdshader_dx6") ||
-            strstr(dname, "stdshader_dx7") || strstr(dname, "stdshader_dx8") ||
-            strstr(dname, "game_shader_")) {
+            strstr(dname, "stdshader_dbg") || strstr(dname, "game_shader_")) {
             fprintf(stderr, "[win32] %s(\"%s\") -> NULL (optional)\n", name, dname);
             stdcall_ret(cpu, nargs, 0u);
             return;

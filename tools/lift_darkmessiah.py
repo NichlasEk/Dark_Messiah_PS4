@@ -49,6 +49,9 @@ CORE_DLLS = STAGE1_DLLS + [
     ("bin/datamodel.dll",         0x02C80000),
     ("bin/dmserializers.dll",     0x02D80000),
     ("bin/valve_avi.dll",         0x02DB0000),
+    ("bin/stdshader_dx6.dll",     0x02DE0000),
+    ("bin/stdshader_dx7.dll",     0x02E20000),
+    ("bin/stdshader_dx8.dll",     0x02E50000),
 ]
 
 
