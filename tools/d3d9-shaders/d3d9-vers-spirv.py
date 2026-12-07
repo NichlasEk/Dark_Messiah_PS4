@@ -178,10 +178,10 @@ class Traducteur:
             elif n == 'min': e = f'min({S[0]}, {S[1]})'
             elif n == 'max': e = f'max({S[0]}, {S[1]})'
             elif n == 'rcp': e = f'vec4(1.0 / {x(0)})'
-            elif n == 'rsq': e = f'vec4(inversesqrt(abs({x(0)})))'
+            elif n == 'rsq': e = f'vec4(inversesqrt(max(abs({x(0)}), 1e-12)))'
             elif n == 'exp' or n == 'expp': e = f'vec4(exp2({x(0)}))'
-            elif n == 'log' or n == 'logp': e = f'vec4(log2(abs({x(0)})))'
-            elif n == 'pow': e = f'vec4(pow(abs({x(0)}), {x(1)}))'
+            elif n == 'log' or n == 'logp': e = f'vec4(log2(max(abs({x(0)}), 1e-12)))'
+            elif n == 'pow': e = f'vec4((abs({x(0)}) > 0.0) ? pow(max(abs({x(0)}), 1e-6), {x(1)}) : (({x(1)}) == 0.0 ? 1.0 : 0.0))'
             elif n == 'dp3': e = f'vec4(dot(({S[0]}).xyz, ({S[1]}).xyz))'
             elif n == 'dp4': e = f'vec4(dot({S[0]}, {S[1]}))'
             elif n == 'dp2add': e = f'vec4(dot(({S[0]}).xy, ({S[1]}).xy) + {x(2)})'
@@ -201,7 +201,7 @@ class Traducteur:
             elif n == 'dsy': e = f'dFdy({S[0]})'
             elif n == 'lit':
                 a = S[0]
-                e = (f'vec4(1.0, max(({a}).x, 0.0), (({a}).x > 0.0 ? pow(max(({a}).y, 0.0), clamp(({a}).w, -127.9961, 127.9961)) : 0.0), 1.0)')
+                e = (f'vec4(1.0, max(({a}).x, 0.0), ((({a}).x > 0.0 && ({a}).y > 0.0) ? pow(max(({a}).y, 1e-6), clamp(({a}).w, -127.9961, 127.9961)) : 0.0), 1.0)')
             elif n == 'dst': e = f'vec4(1.0, ({S[0]}).y * ({S[1]}).y, ({S[0]}).z, ({S[1]}).w)'
             elif n in ('m4x4', 'm4x3', 'm3x4', 'm3x3', 'm3x2'):
                 lig = int(n[3]); dim = int(n[1])
