@@ -1,0 +1,114 @@
+# Phenrig eye rendering — 2026-12-07
+
+**Final result:** user confirmed Eyes-Fix1 restores Phenrig's eyes on physical
+PS4. The follow-up FTP log `build-ps4/eye-audit/physical-fix1.log` contains all
+four `[eyes-exposure]` activation markers while raw c30.x remains zero. Preserve
+the exact tested package identified below; later rebuilds are separate artifacts.
+
+## Baseline and asset audit
+
+- Baseline checkout: `f87f618`. No visual fix was applied in this experiment.
+- Phenrig's Eyes materials and five referenced VTF textures exist in the local VPKs.
+- All 320 unique vertex shaders extracted from `vsh/eyes.vcs` and the valid
+  `eyes_ps20` shader (`c88184659de63ad7`) are in the deployed SPIR-V pack.
+- FTP readback of both PS4 shader packs matched local files. Recompiling the Eyes
+  pixel shader and two Eyes vertex shaders with the current translator produced
+  byte-identical PS4 SPIR-V; original SPIR-V passed spirv-val.
+- Two other shaders in previous runtime dumps are absent from the pack:
+  `e50813fd3249d27b` is particlesphere_ps11 (unsupported texcoord instruction);
+  `ecfb437d910f4839` translates successfully but its material is unidentified.
+  Neither has been connected to Phenrig's eyes.
+
+## shadPS4 experiment
+
+- Used `/home/nichlas/shadPS4/build-validation/shadps4`, Wayland, an isolated
+  XDG profile, copied cfg/SAVE directories, and systemd limits of 10 GiB RAM and
+  1 GiB swap. Existing packaged eboot was used for the baseline.
+- Scripted virtual gamepad input reached brightness OK, New Game, Normal, OK,
+  then map l00 and the Phenrig scene. Captures confirm the scene was reached.
+- The user supplied a screenshot showing dark eyes. The emulator also exhibits
+  substantial UI flicker and other rendering artifacts; the user reports better
+  rendering on real PS4. Emulator output is not physical-console validation.
+- Evidence, scripts and isolated profile: `build-ps4/eye-audit/` (ignored).
+  Baseline logs: `baseline-runtime.log`, `baseline-emulator.log`.
+  Scene images: `captures/scene-*.png` and `current.png`.
+
+## Diagnostic change and limits
+
+`runtime/d3d9/sc2_d3d9.c` now logs a bounded sample of draws using the Eyes pixel
+shader: VS hash, module availability, PS c30.x/c31.x, declaration, primitive
+count, alpha/depth/cull state, and three texture bindings/dimensions/formats.
+It does not change rendering. PS4 and Linux builds pass; Linux retains the
+pre-existing unused g_n_tga warning. `git diff --check` passes.
+
+Separate executable: `build-ps4/eye-audit/diagnostic/eboot.bin`.
+The existing release PKG and packaged eboot were preserved; no upload occurred.
+The diagnostic emulator run did not pass the brightness dialog reliably, so
+there are **no Eyes constant samples yet**. All temporary emulator and virtual
+controller processes were stopped after preserving their logs.
+
+Hypothesis: Eyes uses PS c30.x as a final RGB multiplier, whereas the current
+tonemap safeguard handles c31.x. A zero c30.x could explain black output, but
+has not been observed. Do not patch c30 globally based on this hypothesis.
+
+Next discriminating test: package the diagnostic executable, run the Phenrig
+scene on real PS4, and inspect `[eyes]` / `[eyes-texture]` lines. If constants,
+modules and bindings are valid, inspect the selected VS lighting outputs and
+depth/geometry before making a rendering change.
+
+## Diagnostic delivery
+
+At the user's request, packaged the separate diagnostic eboot with title
+`Dark Messiah - Eyes Diagnostic`, retaining title ID DMMM00001 / version 01.00.
+All 29 PkgTool validation checks passed. Uploaded to 192.168.32.242:2121:
+`/data/pkg/DarkMessiah-Eyes-Diagnostic-20261207.pkg`.
+Full FTP readback matched SHA-256:
+`0efecd2d6be0d8f914e037f7aa3d3a87a9dad47f1b24c54081911b2678aa9df0`.
+Original release package was preserved. Physical installation, execution and
+the Eyes diagnostic values remain pending. Start the Phenrig scene and fetch
+`/data/darkmessiah/dm_ps4.log` before another launch replaces it.
+
+## Physical trace and Fix1 candidate
+
+The user reached Phenrig on the diagnostic package. FTP log captured as
+`build-ps4/eye-audit/physical-eyes.log` shows Eyes modules 15/16 available,
+three bound textures, alpha test disabled, and c30.x initially 1.0, then
+0.933160 / 0.923415 / 0.921452, finally exactly zero at draw 500. At that point
+c31.x is still 1.0 due to the pre-existing safeguard. Both Eyes texture sets
+are present (64x32 base, 32x32 iris, 16x16 glint). Later Eyes draws also have
+zero c30.x. Thus the final pixel-shader RGB multiplier demonstrably collapses;
+this is no longer merely a hypothesis. Texture binding does not prove correct
+sampled contents, and restoring the multiplier still requires visual testing.
+
+Fix1 overrides exactly +/-zero c30.x to 1.0 only for the identified Eyes shader
+at GPU draw submission. It restores the original constant immediately after
+the backend call, including failure, and advances the PS constant generation
+on both sides so cached zero/patched buffers cannot leak across draws. Guest
+constant state and positive exposure values are preserved. The bounded
+`[eyes-exposure]` marker confirms activation. This is a scoped workaround for
+exposure collapse, not a repair of the engine's HDR query/exposure system.
+
+PS4 and Linux builds pass (same pre-existing Linux unused-variable warning),
+diff whitespace check passes, and all 29 package checks pass. Separate Fix1
+artifacts are in `build-ps4/eye-audit/fix1/`; the baseline release and diagnostic
+packages remain available. The subsequent physical visual confirmation is
+recorded at the top of this document.
+
+Fix1 uploaded to `.242:/data/pkg/DarkMessiah-Eyes-Fix1-20261207.pkg` and fully
+read back over FTP. Matching SHA-256:
+`112eadeadb461f20520461f11f6322edb78a9d9c360583b44a67b36937aacf6d`.
+
+## Follow-up candidates, not implemented here
+
+- HDR exposure: `q_GetData` currently returns zero-filled query results rather
+  than measured occlusion counts. This is a concrete implementation gap and a
+  candidate cause of exposure collapse; a causal test remains necessary.
+- Particle shader coverage: particlesphere_ps11 lacks texcoord translation;
+  another shader in the prior runtime dump translates but is absent from the
+  pack. Their visual effects have not been attributed to a specific screenshot.
+- PS4 envmap sampling is an XY projection rather than full cube-face selection;
+  reflection correctness remains limited by that approximation.
+- The latest physical log ends around 18.3 FPS with 46–52 ms in the reported
+  game section and about 3–4 ms in the Vulkan section. These are CPU-side
+  section timings, not GPU timestamps; profile guest work before assuming the
+  shaders are the performance bottleneck.

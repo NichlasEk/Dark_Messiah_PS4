@@ -1664,6 +1664,27 @@ static int dessin_reel(uint32_t type, uint32_t nprim, int indexe, int32_t base, 
     int s_de_flux[17];                                /* V2.2 : liaison Vulkan → flux D3D9 (-1 : constante), journal [INST] VS */
     int sv = shader_id(D.vs), sp = shader_id(D.ps);
     int mv = module_de(sv), mp = module_de(sp);
+    /* Bounded diagnostics for Dark Messiah's Eyes PS. Observe the original
+     * constants and bindings without changing lighting or render state. */
+    if (sp >= 0 && g_shaders[sp].hash == UINT64_C(0xc88184659de63ad7)) {
+        static unsigned eye_draws;
+        unsigned sample = ++eye_draws;
+        if (sample <= 8 || (sample <= 10000 && sample % 500 == 0)) {
+            float c30, c31;
+            memcpy(&c30, &D.psf[30 * 4], sizeof c30);
+            memcpy(&c31, &D.psf[31 * 4], sizeof c31);
+            sc2_log("[eyes] draw=%u vs=%016llx modules=%d,%d c30.x=%g c31.x=%g decl=%08x prims=%u alpha=%u,%u,%u z=%u,%u,%u cull=%u",
+                    sample, (unsigned long long)(sv >= 0 ? g_shaders[sv].hash : 0),
+                    mv, mp, (double)c30, (double)c31, D.decl, nprim,
+                    D.rs[15], D.rs[25], D.rs[24], D.rs[7], D.rs[14], D.rs[23], D.rs[22]);
+            for (unsigned slot = 0; slot < 3; ++slot) {
+                uint32_t tex = D.tex[slot];
+                sc2_log("[eyes-texture] draw=%u slot=%u object=%08x size=%ux%u format=%u",
+                        sample, slot, tex, tex ? rd32(tex + O_W) : 0,
+                        tex ? rd32(tex + O_H) : 0, tex ? rd32(tex + O_FMT) : 0);
+            }
+        }
+    }
     if (mv < 0 || mp < 0) { g_n_sans_spv++; return -1; }
     const sc2_spv_shader *tv = spv_shader(sv, 0), *tp = spv_shader(sp, 1);
     const int trace = sc2_trace_actif();              /* passe 10t : inventaires d'états, imprimés seulement sous SC2_TRACE */
@@ -1849,8 +1870,29 @@ static int dessin_reel(uint32_t type, uint32_t nprim, int indexe, int32_t base, 
     d.hp[0] = 1.f / vw; d.hp[1] = 1.f / vh;
     d.at[0] = D.rs[15] ? 1.f : 0.f; d.at[1] = (float)D.rs[25]; d.at[2] = (float)(D.rs[24] & 0xFF) / 255.f;
     journal_draw(sv, type, nprim, indexe, base, minidx, nverts, start, &d);
+    /* Physical PS4 trace: Eyes c30.x falls to zero as HDR exposure collapses,
+     * while the existing c31 safeguard keeps other materials visible. Only
+     * substitute the GPU constant for this Eyes draw; preserve guest state and
+     * invalidate the constant cache both entering and leaving the override. */
+    int eye_exposure_override = 0;
+    uint32_t eye_exposure_original = 0;
+    if (g_shaders[sp].hash == UINT64_C(0xc88184659de63ad7) &&
+        (D.psf[30 * 4] & 0x7fffffffu) == 0) {
+        uint32_t neutral_exposure = 0x3f800000u;
+        memcpy(&eye_exposure_original, g_cps + 30 * 16, sizeof eye_exposure_original);
+        memcpy(g_cps + 30 * 16, &neutral_exposure, sizeof neutral_exposure);
+        d.gen_ps = ++D.gen_ps;
+        eye_exposure_override = 1;
+        static unsigned eye_exposure_logs;
+        if (eye_exposure_logs++ < 4)
+            sc2_log("[eyes-exposure] zero c30.x -> 1.0 for Eyes GPU draw only");
+    }
     DRAW_MARK(DRAW_BACKEND);
     int backend_result = d3dv_dessiner(&d);
+    if (eye_exposure_override) {
+        memcpy(g_cps + 30 * 16, &eye_exposure_original, sizeof eye_exposure_original);
+        ++D.gen_ps;
+    }
     DRAW_MARK(DRAW_TAIL);
     if (backend_result) return -1;
     g_n_reels++;

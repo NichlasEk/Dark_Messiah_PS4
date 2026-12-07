@@ -1,5 +1,14 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
+**2026-12-07 — Phenrig eyes verified on physical PS4:** Eyes-Fix1 restores
+visible eyes by substituting neutral exposure only for Eyes draws whose c30.x
+has collapsed to zero. Guest constants and other shaders remain unchanged.
+User visual confirmation and the physical activation log agree. Exact tested
+package: `DarkMessiah-Eyes-Fix1-20261207.pkg`, SHA-256
+`112eadeadb461f20520461f11f6322edb78a9d9c360583b44a67b36937aacf6d`.
+See [EXPERIMENT.md](EXPERIMENT.md) for evidence, remaining limits and candidates.
+The older status snapshot below predates this investigation.
+
 **Senast uppdaterad:** 2026-12-06 (`HEAD` @ `ffb60a2` + denna statusfil)  
 **Repo:** `https://github.com/NichlasEk/Dark_Messiah_PS4.git` (`main`)
 
