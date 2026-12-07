@@ -467,7 +467,7 @@ static int pop_win32_msg(WinMsg *out, int remove) {
 static void ensure_process_strings(RecompCpu *cpu) {
     if (g_cmdline_va == 0) {
 #ifdef __PS4__
-        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_flex 0 +r_rootlod 1 +cl_ragdoll_collide 0";
+        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_flex 0 +r_rootlod 1 +cl_ragdoll_collide 0 +dsp_slow_cpu 1 +dsp_enhance_stereo 0 +snd_pitchquality 0";
 #else
         const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720";
 #endif
@@ -550,14 +550,28 @@ static inline int dispatch_fast_import(RecompCpu *cpu, uint8_t tag) {
         case FAST_GET_TICK: stdcall_ret(cpu, 0, hal_get_time_ms()); return 1;
         case FAST_QPC: {
             uint32_t p = arg32(cpu, 0);
+#ifdef __PS4__
+            uint64_t ticks = __builtin_ia32_rdtsc();
+#else
             struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
             uint64_t ticks = (uint64_t)ts.tv_sec * 10000000ULL + (uint64_t)(ts.tv_nsec / 100);
+#endif
             if (p) { mem_w32(cpu, p, (uint32_t)(ticks & 0xFFFFFFFFu)); mem_w32(cpu, p + 4, (uint32_t)(ticks >> 32)); }
             stdcall_ret(cpu, 1, 1); return 1;
         }
         case FAST_QPF: {
             uint32_t p = arg32(cpu, 0);
+#ifdef __PS4__
+            extern uint64_t sceKernelGetTscFrequency(void);
+            static uint64_t s_ps4_tsc_freq = 0;
+            if (!s_ps4_tsc_freq) {
+                s_ps4_tsc_freq = sceKernelGetTscFrequency();
+                if (!s_ps4_tsc_freq) s_ps4_tsc_freq = 1594000000ULL;
+            }
+            if (p) { mem_w32(cpu, p, (uint32_t)(s_ps4_tsc_freq & 0xFFFFFFFFu)); mem_w32(cpu, p + 4, (uint32_t)(s_ps4_tsc_freq >> 32)); }
+#else
             if (p) { mem_w32(cpu, p, 10000000u); mem_w32(cpu, p + 4, 0u); }
+#endif
             stdcall_ret(cpu, 1, 1); return 1;
         }
         case FAST_GET_LAST_ERR: stdcall_ret(cpu, 0, g_last_error); return 1;
