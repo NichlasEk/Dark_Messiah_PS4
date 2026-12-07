@@ -1,8 +1,11 @@
 # Loading diagnostics
 
-Install `DarkMessiah-Load-Profile1-20261207.pkg` from `/data/pkg` on the PS4.
+Install `DarkMessiah-Load-Profile2-20261207.pkg` from `/data/pkg` on the PS4.
 It contains the matched Render Test 2 shaders and enables diagnostics by default.
-Start the game and perform the slow load normally. Once the scene is visible,
+First start to the menu and verify `[load-sample]` / `[load-total]` records
+are present over FTP. Profile 1 used stderr and produced no diagnostic records
+on the physical PS4; Profile 2 uses the established direct PS4 writer.
+Then perform the slow load normally. Once the scene is visible,
 wait about ten seconds and collect `/data/darkmessiah/dm_ps4.log` over FTP.
 **Collect before restarting the app:** startup overwrites this log.
 The original Render Test 2 package remains the visual rollback.

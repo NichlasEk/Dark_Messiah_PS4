@@ -6,6 +6,11 @@ code=r'''
 #include "dm_load_profile.h"
 #include <pthread.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <assert.h>
+#include <stdlib.h>
+static unsigned trace_calls;
+void ps4_trace(const char *s){__atomic_fetch_add(&trace_calls,1,__ATOMIC_RELAXED);fprintf(stderr,"%s\n",s);}
 static void *worker(void *p){
  DmLoadSpan t=dm_load_begin(); usleep(100000);dm_load_end(DM_LOAD_READ,t,4096);return 0;
 }
@@ -14,12 +19,13 @@ int main(void){
  pthread_join(a,0);pthread_join(b,0);
  DmLoadSpan t=dm_load_begin();volatile unsigned x=0;for(unsigned i=0;i<20000000;i++)x+=i;
  dm_load_end(DM_LOAD_PATH,t,0);dm_load_debug("Spawn Server l00");dm_load_present();dm_load_present();
- dm_load_stop();return 0;
+ dm_load_stop();
+ assert((trace_calls>0)==(getenv("DM_LOAD_PROFILE")[0]!='0'));return 0;
 }
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.c').write_text(code)
- subprocess.run(['cc','-O2','-I',str(root/'runtime'),str(p/'test.c'),str(root/'runtime/dm_load_profile.c'),'-lpthread','-o',str(p/'test')],check=True)
+ subprocess.run(['cc','-O2','-I',str(root/'runtime'),str(p/'test.c'),str(root/'runtime/dm_load_profile.c'),'-DDM_LOAD_TEST_PS4_LOG','-lpthread','-o',str(p/'test')],check=True)
  for enabled in ['0','1']:
   r=subprocess.run([str(p/'test')],env=dict(os.environ,DM_LOAD_PROFILE=enabled),capture_output=True,text=True,check=True)
   if enabled=='0':assert not r.stderr;continue

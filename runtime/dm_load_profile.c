@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -13,6 +14,20 @@
 #ifdef __PS4__
 #include <orbis/libkernel.h>
 #endif
+/* PS4 stderr redirection does not reach dm_ps4.log reliably. Use the same
+ * direct writer as the renderer and boot breadcrumbs. */
+static void profile_log(const char *fmt, ...) {
+    char line[512]; va_list ap;
+    va_start(ap,fmt); vsnprintf(line,sizeof line,fmt,ap); va_end(ap);
+#if defined(__PS4__) || defined(DM_LOAD_TEST_PS4_LOG)
+    extern void ps4_trace(const char *);
+    size_t n=strlen(line); if(n && line[n-1]=='\n')line[n-1]=0;
+    ps4_trace(line);
+#else
+    fputs(line,stderr);
+#endif
+}
+
 static int enabled, stopping, started;
 static pthread_t reporter;
 static uint64_t epoch, frames, after_map;
@@ -61,12 +76,12 @@ static void snapshot(const char *event) {
     struct rusage u; int valid=getrusage(RUSAGE_SELF,&u)==0;
     uint64_t cpu=valid?((uint64_t)u.ru_utime.tv_sec+u.ru_stime.tv_sec)*1000000+
                       u.ru_utime.tv_usec+u.ru_stime.tv_usec:0;
-    fprintf(stderr,"[load-sample] event=%s wall_us=%llu process_cpu_us=%llu cpu_valid=%d frames=%llu\n",
+    profile_log("[load-sample] event=%s wall_us=%llu process_cpu_us=%llu cpu_valid=%d frames=%llu\n",
         event,(unsigned long long)(wall_us()-epoch),(unsigned long long)cpu,valid,
         (unsigned long long)__atomic_load_n(&frames,__ATOMIC_RELAXED));
     for(int k=0;k<DM_LOAD_KINDS;k++) {
 #define GET(f) (unsigned long long)__atomic_load_n(&totals[k].f,__ATOMIC_RELAXED)
-        fprintf(stderr,"[load-total] kind=%s calls=%llu wall_us=%llu cpu_us=%llu bytes=%llu cpu_missing=%llu max_us=%llu\n",
+        profile_log("[load-total] kind=%s calls=%llu wall_us=%llu cpu_us=%llu bytes=%llu cpu_missing=%llu max_us=%llu\n",
             names[k],GET(calls),GET(wall),GET(cpu),GET(bytes),GET(cpu_missing),GET(max_wall));
 #undef GET
     }
@@ -106,7 +121,7 @@ void dm_load_init(void) {
     if(!enabled)return;
     epoch=wall_us();snapshot("boot");
     started=pthread_create(&reporter,NULL,report,NULL)==0;
-    if(!started)fprintf(stderr,"[load-profile] reporter unavailable; event snapshots only\n");
+    if(!started)profile_log("[load-profile] reporter unavailable; event snapshots only\n");
 }
 void dm_load_stop(void) {
     if(!enabled)return;

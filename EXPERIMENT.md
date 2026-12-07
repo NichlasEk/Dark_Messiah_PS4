@@ -304,3 +304,28 @@ the scene becomes visible, then retrieve dm_ps4.log before restarting the app.
 Final upload and full FTP readback verified all 167378944 bytes with the SHA-256
 above. The superseded Win32-only diagnostic package was removed from the FTP
 handoff; the existing Render Test 2 and Eyes-Fix1 packages remain available.
+
+# Physical Profile 1 logging failure; Profile 2 correction
+
+User reached gameplay. Captured `/data/darkmessiah/dm_ps4.log` as
+`build-ps4/load-profile/physical/run1.log`; it contains ordinary renderer/boot
+logs but no load-sample/load-total records. Full FTP hash of installed
+`/user/app/DMMM00001/app.pkg` matches the final Profile 1 package
+`8ff611f49465ea60274c128c661c71e02d5c8a59fa439215137e2fad0265ff20`.
+This rules out a wrong installed package. The diagnostic used fprintf(stderr),
+whereas the working PS4 boot and renderer logs explicitly use ps4_trace's direct
+file writer. No loading-time attribution can be made from this run.
+
+Profile 2 routes all diagnostic output through ps4_trace on PS4, retaining
+stderr on Linux. A host test forces the PS4 output branch, supplies a recording
+writer, and asserts the writer is actually called, counters parse and opt-out
+produces no calls. It passes. Linux and PS4 builds pass; all 29 package checks
+pass. The hardware log route still needs verification on the next launch.
+
+Candidate: `build-ps4/load-profile2/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+FTP target: `/data/pkg/DarkMessiah-Load-Profile2-20261207.pkg`.
+SHA-256: `741b01e9f9a6aad9a9d77f0063b3787637a2722bedc864874e30c479f8d5ae8f`.
+First verify counters at the main menu before asking the user to repeat a full
+load. Preserve the running game and accepted Render Test 2 rollback.
+Profile 2 upload and full FTP readback verified 167378944 bytes with the matching
+hash above. The running application's files were not replaced.
