@@ -2,12 +2,14 @@
 """Patch all SPIR-V shaders in sc2-spirv.pak for PS4 (libpsbc / vulkan-ps4):
 1. Converts PushConstant blocks -> Uniform Buffer (DescriptorSet 0, Binding 15)
    so they pass libpsbc's standalone PS4 ABI while keeping full hp + at support.
-2. Converts rare 3D (14) and Cube (36) OpTypeImage -> 2D (with .xy shuffle on
-   their sample coordinates) since libpsbc PS4 standalone ABI only supports 2D
-   fragment samplers.
+2. Converts 3D samplers to 2D slices and environment cubes to bordered 3x2
+   atlases; normalization cubes are evaluated analytically. The standalone
+   PS4 ABI only supports 2D fragment samplers.
 """
 import struct
 import sys
+import subprocess
+from spirv_cube_atlas import CubeAtlas
 
 SPV_PACK_MAGIC = b"SC2SPV01"
 SPV_PACK_ENTREE = 96
@@ -27,6 +29,8 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
     non2d_img_types = set()       # result_id of OpTypeImage with dim != 1 (2D)
     cube_img_types = set()        # result_id of OpTypeImage with dim == 3 (Cube)
     non2d_sampled_types = set()   # result_id of OpTypeSampledImage wrapping non2d_img_types
+    sampled_images = {}
+    loaded_images = {}
     cube_sampled_types = set()
     non2d_ptr_types = set()       # result_id of OpTypePointer wrapping non2d_sampled_types
     cube_ptr_types = set()
@@ -62,6 +66,7 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
                 non2d_img_types.add(inst[1])
                 inst[3] = 1
         elif op == 27 and len(inst) >= 3:  # OpTypeSampledImage: result, img_type
+            sampled_images[inst[1]] = inst[2]
             if inst[2] in non2d_img_types:
                 non2d_sampled_types.add(inst[1])
             if inst[2] in cube_img_types:
@@ -82,6 +87,8 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             if inst[1] in cube_ptr_types:
                 cube_vars.add(inst[2])
         elif op == 61 and len(inst) >= 4:  # OpLoad: type, result, ptr
+            if inst[1] in sampled_images:
+                loaded_images[inst[2]] = sampled_images[inst[1]]
             if inst[1] in non2d_sampled_types or inst[3] in non2d_vars:
                 non2d_loaded.add(inst[2])
             if inst[3] in cube_vars:
@@ -119,12 +126,15 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
         half_id = bound; bound += 1
         v2half_id = bound; bound += 1
 
+    atlas = CubeAtlas(insts, bound, float_id, v2float_id, glsl_ext_id) if need_env_consts else None
+    if atlas:
+        bound = atlas.bound
+
     # Pass 2:
     # - For Source Engine signed normalization cubemap (D3D9 s5 = Vulkan binding 7, Dim=Cube):
     #   replace OpImageSampleImplicitLod/ExplicitLod with exact vec4(normalize(coord.xyz), 1.0)
     #   so 3D character shadows & ambient cube sign checks work 100% identically to DX9!
-    # - For $envmap Cube samplers (binding != 7): map reflection coord.xy from [-1, +1] -> [0, 1]
-    #   via (coord.xy * 0.5 + 0.5) so 75% of reflections aren't clamped to black edge pixel (0,0)!
+    # - Envmap cubes: select face and bordered UV in the runtime 3x2 atlas.
     # - For 3D samplers: insert OpVectorShuffle %v2float %coord %coord 0 1
     rewritten = []
     inserted_norm_consts = False
@@ -149,13 +159,9 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             # %res  = OpCompositeConstruct %v4float %n3 %one
             rewritten.append((80, [(5 << 16) | 80, res_type, res_id, n3_id, one_id]))
         elif op in (87, 88) and len(inst) >= 5 and inst[3] in env_cube_loaded and need_env_consts:
-            coord_id = inst[4]
-            xy_id = bound; bound += 1
-            sc_id = bound; bound += 1
-            uv_id = bound; bound += 1
-            rewritten.append((79, [(7 << 16) | 79, v2float_id, xy_id, coord_id, coord_id, 0, 1]))
-            rewritten.append((142, [(5 << 16) | 142, v2float_id, sc_id, xy_id, half_id]))
-            rewritten.append((129, [(5 << 16) | 129, v2float_id, uv_id, sc_id, v2half_id]))
+            atlas.bound = bound
+            uv_id = atlas.coordinates(rewritten, inst[4], inst[3], loaded_images[inst[3]])
+            bound = atlas.bound
             inst = list(inst)
             inst[4] = uv_id
             rewritten.append((op, inst))
@@ -190,6 +196,10 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             rewritten.append((44, [(5 << 16) | 44, v2float_id, v2half_id, half_id, half_id]))
             inserted_env_consts = True
 
+    if atlas:
+        first_function = next(i for i, (op, _) in enumerate(rewritten) if op == 54)
+        rewritten[first_function:first_function] = atlas.declarations
+
     # Pass 3: insert OpDecorate DescriptorSet 0 & Binding ubo_binding for pc_vars
     last_dec = -1
     for idx, (op, _) in enumerate(rewritten):
@@ -216,7 +226,12 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
                 for _, einst in extra:
                     out_words.extend(einst)
 
-    return struct.pack(f"<{len(out_words)}I", *out_words), max_binding, bool(pc_vars), bool(non2d_img_types)
+    result = struct.pack(f"<{len(out_words)}I", *out_words)
+    if non2d_img_types:
+        # Cube/3D -> 2D may make image and sampled-image types identical.
+        result = subprocess.run(["spirv-opt", "--skip-validation", "--remove-duplicates", "-o", "-", "-"],
+                                input=result, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    return result, max_binding, bool(pc_vars), bool(non2d_img_types)
 
 
 def main():

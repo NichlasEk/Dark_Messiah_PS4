@@ -3976,8 +3976,53 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
                          const void *donnees, uint32_t taille, uint32_t gen)
 {
     if (!V.actif || !w || !h) return -1;
+#if defined(__PS4__) || defined(SC2_TEST_CUBE_ATLAS)
+    if (genre == 3) {
+        /* Standalone PS4 shaders address six faces in a 3x2 RGBA atlas.
+         * Each source face has its entire mip chain, not just its top level. */
+        if (w > 4096 || !donnees || taille / 6u < taille_niveau(fmt, w, w, 1)) return -1;
+        /* D3D cube faces are normally powers of two. Tiny/unusual faces are
+         * resampled to a multiple of eight so the 1/8 border ratio is exact. */
+        uint32_t inner = (w + 7u) & ~7u, pad = inner / 8u, cell = inner + pad * 2u;
+        pthread_mutex_lock(&g_mu);
+        int cached = tex_trouver(cle);
+        if (cached >= 0 && R.t[cached].img && R.t[cached].gen == gen && gen != ~0u &&
+            R.t[cached].w == cell * 3u && R.t[cached].h == cell * 2u && R.t[cached].fmt == 32) {
 #ifdef __PS4__
-    if (genre != 2 && genre != 3 && genre != 4) return -1; /* vulkan-ps4: 2D, Cube(face 0), 3D LUT(diagonal 2D slice), mipLevels=1 */
+            ++g_ps4_perf.texture_reuses;
+#endif
+            pthread_mutex_unlock(&g_mu);
+            return cached;
+        }
+        pthread_mutex_unlock(&g_mu);
+        size_t facebytes = (size_t)w * w * 4u;
+        size_t atlasbytes = (size_t)cell * cell * 24u;
+        uint8_t *atlas = malloc(atlasbytes), *face = malloc(facebytes);
+        if (!atlas || !face) { free(atlas); free(face); return -1; }
+        int ok = 1;
+        for (unsigned f = 0; f < 6 && ok; ++f) {
+            const uint8_t *src = (const uint8_t *)donnees + (size_t)f * (taille / 6u);
+            if (vers_rgba(fmt, src, w, w, 1, face)) { ok = 0; break; }
+            for (unsigned y = 0; y < cell; ++y) {
+                unsigned sy = y < pad ? 0 : y >= pad + inner ? inner - 1 : y - pad;
+                sy = sy * w / inner;
+                for (unsigned x = 0; x < cell; ++x) {
+                    unsigned sx = x < pad ? 0 : x >= pad + inner ? inner - 1 : x - pad;
+                    sx = sx * w / inner;
+                    memcpy(atlas + (((size_t)(f / 3u) * cell + y) * (cell * 3u) +
+                                    (f % 3u) * cell + x) * 4u,
+                           face + ((size_t)sy * w + sx) * 4u, 4u);
+                }
+            }
+        }
+        int result = ok ? d3dv_texture_niveaux(cle, 2, cell * 3u, cell * 2u, 1, 32, 1,
+                                               atlas, (uint32_t)atlasbytes, gen) : -1;
+        free(face); free(atlas);
+        return result;
+    }
+#endif
+#ifdef __PS4__
+    if (genre != 2 && genre != 3 && genre != 4) return -1; /* vulkan-ps4: 2D (including cube atlas), 3D LUT(diagonal 2D slice), mipLevels=1 */
     niveaux = 1;
     uint32_t faces = 1;
 #else

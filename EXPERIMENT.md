@@ -149,3 +149,26 @@ The native run exited with SIGSEGV AFTER LauncherMain returned. Journal stack
 shows a guest worker inside recomp_win32_sc_dispatch while main frees cpu.mem;
 this is a shutdown-lifetime defect separate from rendering. Keep it visible
 when assessing full-run success. Artifacts: `followups/stage2/`.
+
+# Follow-up 3 — six-face environment reflections
+
+PS4 cube textures now decode all six top mip faces, respecting each face's full
+mip-chain stride, into a 3x2 atlas. Shader lowering selects the dominant axis,
+face and orientation according to Vulkan's cube face table. Replicated borders
+one eighth of each face keep bilinear filtering inside that face. Typical
+power-of-two faces >=8 retain their resolution; tiny/non-multiple-of-eight faces
+are nearest-resampled to the next multiple of eight. Normalization cubes still
+use the existing analytic path. This remains base-mip sampling, not seamless
+cube filtering or mipmapped reflections.
+
+A texture-size-query approach was rejected: the standalone PS4 compiler only
+accepts tex/txl operations. The bordered layout requires no unsupported query.
+Type deduplication also repairs duplicate 2D image types introduced by lowering.
+The patch tool now requires spirv-opt as well as the existing SPIR-V toolchain.
+
+`sh tests/run_cube_atlas.sh` passes 30 GPU checks covering all six sides,
+orientation gradients, bilinear edge isolation, mip-chain stride and reuse.
+All 1774 pack entries validate; all 1772 unique GCN shaders compile (zero errors).
+Linux and PS4 builds pass. Stage3 artifacts are paired: its atlas shaders require
+the updated executable; do not activate them against the older Eyes-Fix1 binary.
+Physical reflection appearance remains unverified.
