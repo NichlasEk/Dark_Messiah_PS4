@@ -24,13 +24,13 @@ if [[ -f "$PKG" ]]; then
 fi
 
 if [[ -f "$PAK" ]]; then
-    echo "[deploy] Uploading $(basename "$PAK") -> /data/darkmessiah/dm-spirv.pak ..."
-    curl --ftp-create-dirs -T "$PAK" "$PS4_FTP/data/darkmessiah/dm-spirv.pak"
+    echo "[deploy] Uploading $(basename "$PAK") -> /data/darkmessiah/dm-spirv-atlas1.pak ..."
+    curl --ftp-create-dirs -T "$PAK" "$PS4_FTP/data/darkmessiah/dm-spirv-atlas1.pak"
 fi
 
 if [[ -f "$GCN_PAK" ]]; then
-    echo "[deploy] Uploading $(basename "$GCN_PAK") -> /data/darkmessiah/dm-gcn.pak ..."
-    curl --ftp-create-dirs -T "$GCN_PAK" "$PS4_FTP/data/darkmessiah/dm-gcn.pak"
+    echo "[deploy] Uploading $(basename "$GCN_PAK") -> /data/darkmessiah/dm-gcn-atlas1.pak ..."
+    curl --ftp-create-dirs -T "$GCN_PAK" "$PS4_FTP/data/darkmessiah/dm-gcn-atlas1.pak"
 fi
 
 if [[ "${1:-}" == "--sync-game" ]]; then

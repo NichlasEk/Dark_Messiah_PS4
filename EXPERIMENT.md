@@ -204,3 +204,26 @@ Both exited 0 after the process-lifetime guest arena fix; the previous exit
 use-after-free no longer appeared. This includes startup, is not a deterministic
 replay, and does not establish a PS4 FPS gain. Existing physical Eyes-Fix1 logs
 remain the hardware baseline. Raw evidence: `followups/stage4/`.
+
+# Combined candidate delivery — Render Test 2
+
+Built Linux and PS4 successfully. The package now bundles matching versioned
+`data/dm-spirv-atlas1.pak` and `data/dm-gcn-atlas1.pak`; PS4 loaders prefer these
+inside /app0 and only fall back to external files with the same versioned names.
+This prevents mixing atlas uploads with the old single-face shaders, and lets
+the exact Eyes-Fix1 package keep using its untouched external packs. The package
+script also declares the data directory in GP4 (OpenOrbis create-gp4 otherwise
+omits it) and accepts DM_PKG_STAGE/DM_PKG_TITLE for separate test artifacts.
+
+Candidate: `build-ps4/followups/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+Title: Dark Messiah - Render Test 2. Size: 167378944 bytes. Package validation:
+29 checks passed. Uploaded as .part, fully read back with matching SHA-256,
+then renamed to `.242:/data/pkg/DarkMessiah-Render-Test2-20261207.pkg`.
+SHA-256: `2adf73323416ad6114c161caf254bcebc8f063ca11f3a65b1dde2fc2e3dd410f`.
+The tested Eyes-Fix1 local package hash was rechecked unchanged.
+
+Physical acceptance is outstanding for every new follow-up. Install only the
+new PKG; no external shader replacement is needed. Observe Phenrig's eyes and
+exposure over the intro, shiny materials while changing view direction, particle
+effects, and the same scene's frame times. Keep host results, FTP delivery and
+actual PS4 observations separate. Rollback: reinstall the existing Eyes-Fix1 PKG.

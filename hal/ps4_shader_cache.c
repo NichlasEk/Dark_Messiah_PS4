@@ -108,8 +108,12 @@ static int pread_all(int fd, void *buf, size_t len, off_t off) {
 static void gcn_pack_open_locked(void) {
     if (gcn_pack_init_done) return;
     gcn_pack_init_done = 1;
-    const char *path = "/data/darkmessiah/dm-gcn.pak";
+    const char *path = "/app0/data/dm-gcn-atlas1.pak";
     int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        path = "/data/darkmessiah/dm-gcn-atlas1.pak";
+        fd = open(path, O_RDONLY);
+    }
     if (fd < 0) return;
     off_t end = lseek(fd, 0, SEEK_END);
     if (end < 32) { close(fd); return; }

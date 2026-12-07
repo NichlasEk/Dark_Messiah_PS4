@@ -12,7 +12,7 @@ PKGTOOL="$OO_PS4_TOOLCHAIN/bin/linux/PkgTool.Core"
 CREATE_GP4="$OO_PS4_TOOLCHAIN/bin/linux/create-gp4"
 SAMPLE_DIR="$OO_PS4_TOOLCHAIN/samples/graphics"
 
-TITLE="Dark Messiah (Recomp)"
+TITLE="${DM_PKG_TITLE:-Dark Messiah (Recomp)}"
 VERSION="01.00"
 TITLE_ID="DMMM00001"
 CONTENT_ID="IV0000-${TITLE_ID}_00-DARKMESSIAHRECOM"
@@ -27,7 +27,7 @@ fi
 "$CREATE_FSELF" -in="$ELF" -out="$recomp_dir/build-ps4/dark_messiah_recomp.oelf" --eboot="$EBOOT" --paid 0x3800000000000011
 ls -lh "$EBOOT"
 
-STAGE="$recomp_dir/build-ps4/pkg"
+STAGE="${DM_PKG_STAGE:-$recomp_dir/build-ps4/pkg}"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/sce_sys/about" "$STAGE/sce_module"
 
@@ -47,6 +47,13 @@ if [[ -f "$recomp_dir/assets/pic1.png" ]]; then
     GP4_FILES="$GP4_FILES sce_sys/pic1.png"
 fi
 
+# The atlas shader ABI must travel with its executable. Keep old external
+# packs usable by the Eyes-Fix1 rollback build.
+mkdir -p "$STAGE/data"
+cp "$recomp_dir/data/dm-spirv-ps4.pak" "$STAGE/data/dm-spirv-atlas1.pak"
+cp "$recomp_dir/data/dm-gcn.pak" "$STAGE/data/dm-gcn-atlas1.pak"
+GP4_FILES="$GP4_FILES data/dm-spirv-atlas1.pak data/dm-gcn-atlas1.pak"
+
 SFO="$STAGE/sce_sys/param.sfo"
 "$PKGTOOL" sfo_new "$SFO"
 "$PKGTOOL" sfo_setentry "$SFO" APP_TYPE --type Integer --maxsize 4 --value 1
@@ -64,6 +71,15 @@ SFO="$STAGE/sce_sys/param.sfo"
     cd "$STAGE"
     "$CREATE_GP4" -out pkg.gp4 --content-id="$CONTENT_ID" \
         --files "$GP4_FILES"
+    # OpenOrbis create-gp4 emits a fixed rootdir list and omits our data folder.
+    python3 - <<'PYGP4'
+from pathlib import Path
+p = Path("pkg.gp4")
+s = p.read_text()
+if '<dir targ_name="data"' not in s:
+    s = s.replace('<rootdir>', '<rootdir>\n\t\t<dir targ_name="data" />', 1)
+p.write_text(s)
+PYGP4
     "$PKGTOOL" pkg_build pkg.gp4 .
     "$PKGTOOL" pkg_validate "${CONTENT_ID}.pkg"
 )

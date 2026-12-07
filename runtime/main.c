@@ -139,10 +139,10 @@ int main(int argc, char **argv) {
 #ifdef __PS4__
     if (!getenv("SC2_SPIRV_PACK")) {
         struct stat st;
-        if (stat("/data/darkmessiah/dm-spirv.pak", &st) == 0)
-            setenv("SC2_SPIRV_PACK", "/data/darkmessiah/dm-spirv.pak", 0);
+        if (stat("/app0/data/dm-spirv-atlas1.pak", &st) == 0)
+            setenv("SC2_SPIRV_PACK", "/app0/data/dm-spirv-atlas1.pak", 0);
         else
-            setenv("SC2_SPIRV_PACK", "/app0/data/dm-spirv.pak", 0);
+            setenv("SC2_SPIRV_PACK", "/data/darkmessiah/dm-spirv-atlas1.pak", 0);
     }
 #else
     if (!getenv("SC2_SPIRV_PACK") && access("data/dm-spirv.pak", R_OK) == 0) {
@@ -331,7 +331,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[dm] LauncherMain returned eax=0x%08x halted=%d exit=%u calls=%llu\n",
             cpu.eax, cpu.halted, cpu.exit_code, (unsigned long long)cpu.call_count);
 
-    free(cpu.mem);
+    /* Guest workers share cpu.mem and may still run after the frame limit or
+     * LauncherMain returns. Keep this process-lifetime arena mapped until exit;
+     * freeing it here races those workers. The OS reclaims it with the process. */
     hal_shutdown();
     return (int)cpu.exit_code;
 }
