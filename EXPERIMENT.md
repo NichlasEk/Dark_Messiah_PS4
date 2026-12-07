@@ -172,3 +172,7 @@ All 1774 pack entries validate; all 1772 unique GCN shaders compile (zero errors
 Linux and PS4 builds pass. Stage3 artifacts are paired: its atlas shaders require
 the updated executable; do not activate them against the older Eyes-Fix1 binary.
 Physical reflection appearance remains unverified.
+
+Occlusion lifetime review: full-queue waits now preserve the completed serial
+before fences can be reset. The integration test also covers readback followed
+by unrelated drawing before querying the previous result. Both Vulkan modes pass.

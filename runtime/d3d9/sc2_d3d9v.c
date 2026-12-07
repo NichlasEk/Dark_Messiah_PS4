@@ -1847,7 +1847,7 @@ static int attendre_tout(int motif)
 #else
         int w = vkQueueWaitIdle(V.q);
 #endif
-        if (!w) chrono_relever(0);           /* passe 10s : GPU au repos */
+        if (!w) { chrono_relever(0); oq_completed = oq_serial; } /* GPU idle */
         return w ? -1 : r;
     }
     VkFence fs[EN_VOL]; uint32_t n = 0;
@@ -1861,6 +1861,7 @@ static int attendre_tout(int motif)
         for (int i = 0; i < V.n_empl; i++) V.empl[i].en_cours = 0;
         if (w) { LOG("[VK] attente de fence en échec (VkResult %d)", (int)w); return -1; }
     }
+    oq_completed = oq_serial; /* Preserve completion before any fence is reset/reused. */
     for (int i = 0; i < V.n_empl; i++) { chrono_relever(i); empl_liberer(i); empl_pool_raz(i); }   /* passe 10s en tête : fences passées */
     return r;
 }

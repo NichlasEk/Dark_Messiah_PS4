@@ -34,6 +34,10 @@ int main(int argc,char **argv) {
         assert(d3dv_present(rt,NULL,NULL)==0);
         assert(d3dv_dessiner(&d)==0);
         assert(d3dv_query_issue(q,0)==0);
+        /* Readback waits all fences; a later submission may reset those fences.
+         * The completed query must remain ready after that reset. */
+        unsigned char readback[32*32*4]; assert(d3dv_lire(rt,readback)==0);
+        assert(d3dv_dessiner(&d)==0); assert(d3dv_present(rt,NULL,NULL)==0);
         uint32_t visible=result(q); printf("visible=%u\n",visible); assert(visible==2048);
         d3dv_clear(0,NULL,2,0,0,0); /* all incoming fragments fail depth */
         assert(d3dv_query_issue(q,1)==0); assert(d3dv_dessiner(&d)==0); assert(d3dv_query_issue(q,0)==0);
