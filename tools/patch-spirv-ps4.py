@@ -25,12 +25,20 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
     pc_vars = []
     max_binding = 0
     non2d_img_types = set()       # result_id of OpTypeImage with dim != 1 (2D)
+    cube_img_types = set()        # result_id of OpTypeImage with dim == 3 (Cube)
     non2d_sampled_types = set()   # result_id of OpTypeSampledImage wrapping non2d_img_types
+    cube_sampled_types = set()
     non2d_ptr_types = set()       # result_id of OpTypePointer wrapping non2d_sampled_types
+    cube_ptr_types = set()
     non2d_vars = set()            # result_id of OpVariable with non2d_ptr_types
+    cube_vars = set()
+    var_bindings = {}             # var_id -> Vulkan binding number
     non2d_loaded = set()          # result_id of OpLoad of non2d_vars
+    norm_cube_loaded = set()      # result_id of OpLoad of binding=7 (D3D9 s5) Cube normalization sampler
+    glsl_ext_id = None
     float_id = None
     v2float_id = None
+    v3float_id = None
 
     while i < len(words):
         w0 = words[i]
@@ -38,32 +46,47 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
         op = w0 & 0xFFFF
         inst = list(words[i : i + wc])
 
-        if op == 22 and len(inst) == 3 and inst[2] == 32:  # OpTypeFloat 32
+        if op == 11 and len(inst) >= 3:  # OpExtInstImport
+            glsl_ext_id = inst[1]
+        elif op == 22 and len(inst) == 3 and inst[2] == 32:  # OpTypeFloat 32
             float_id = inst[1]
         elif op == 23 and len(inst) == 4 and inst[2] == float_id and inst[3] == 2:  # OpTypeVector %float 2
             v2float_id = inst[1]
+        elif op == 23 and len(inst) == 4 and inst[2] == float_id and inst[3] == 3:  # OpTypeVector %float 3
+            v3float_id = inst[1]
         elif op == 25 and len(inst) >= 4:  # OpTypeImage: result, sampled_type, dim, ...
             if inst[3] != 1:  # 3D (2) or Cube (3) -> 2D (1)
+                if inst[3] == 3:
+                    cube_img_types.add(inst[1])
                 non2d_img_types.add(inst[1])
                 inst[3] = 1
         elif op == 27 and len(inst) >= 3:  # OpTypeSampledImage: result, img_type
             if inst[2] in non2d_img_types:
                 non2d_sampled_types.add(inst[1])
+            if inst[2] in cube_img_types:
+                cube_sampled_types.add(inst[1])
         elif op == 32 and len(inst) >= 4:  # OpTypePointer: result, storage_class, type
             if inst[2] == 9:  # PushConstant -> Uniform
                 inst[2] = 2
             if inst[3] in non2d_sampled_types:
                 non2d_ptr_types.add(inst[1])
+            if inst[3] in cube_sampled_types:
+                cube_ptr_types.add(inst[1])
         elif op == 59 and len(inst) >= 4:  # OpVariable: type, result, storage_class
             if inst[3] == 9:  # PushConstant -> Uniform
                 inst[3] = 2
                 pc_vars.append(inst[2])
             if inst[1] in non2d_ptr_types:
                 non2d_vars.add(inst[2])
+            if inst[1] in cube_ptr_types:
+                cube_vars.add(inst[2])
         elif op == 61 and len(inst) >= 4:  # OpLoad: type, result, ptr
             if inst[1] in non2d_sampled_types or inst[3] in non2d_vars:
                 non2d_loaded.add(inst[2])
+            if inst[3] in cube_vars and var_bindings.get(inst[3]) == 7:
+                norm_cube_loaded.add(inst[2])
         elif op == 71 and len(inst) >= 4 and inst[2] == 33:  # OpDecorate Binding
+            var_bindings[inst[1]] = inst[3]
             if inst[3] > max_binding:
                 max_binding = inst[3]
             if inst[3] >= ubo_binding:
@@ -72,17 +95,47 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
         insts.append((op, inst))
         i += wc
 
-    # If we need v2float for 3D/Cube coord shuffle and it doesn't exist yet, allocate it
+    # Allocate helper types/constants for 3D/Cube rewrites
     need_v2float_decl = False
     if non2d_loaded and v2float_id is None and float_id is not None:
         v2float_id = bound
         bound += 1
         need_v2float_decl = True
 
-    # Pass 2: rewrite OpImageSample* on non2d_loaded by inserting OpVectorShuffle %v2float %coord %coord 0 1
+    need_norm_consts = bool(norm_cube_loaded and glsl_ext_id is not None and float_id is not None and v3float_id is not None)
+    eps_id = None
+    one_id = None
+    if need_norm_consts:
+        eps_id = bound; bound += 1
+        one_id = bound; bound += 1
+
+    # Pass 2:
+    # - For Source Engine signed normalization cubemap (D3D9 s5 = Vulkan binding 7, Dim=Cube):
+    #   replace OpImageSampleImplicitLod/ExplicitLod with exact vec4(normalize(coord.xyz), 1.0)
+    #   so 3D character shadows & ambient cube sign checks work 100% identically to DX9!
+    # - For other 3D/Cube samplers: insert OpVectorShuffle %v2float %coord %coord 0 1
     rewritten = []
+    inserted_norm_consts = False
     for op, inst in insts:
-        if op in (87, 88) and len(inst) >= 5 and inst[3] in non2d_loaded and v2float_id is not None:
+        if op in (87, 88) and len(inst) >= 5 and inst[3] in norm_cube_loaded and need_norm_consts:
+            res_type = inst[1]
+            res_id = inst[2]
+            coord_id = inst[4]
+            dot_id = bound; bound += 1
+            safe_id = bound; bound += 1
+            inv_id = bound; bound += 1
+            n3_id = bound; bound += 1
+            # %dot  = OpDot %float %coord %coord
+            rewritten.append((148, [(5 << 16) | 148, float_id, dot_id, coord_id, coord_id]))
+            # %safe = OpExtInst %float %glsl FMax(40) %dot %eps
+            rewritten.append((12, [(7 << 16) | 12, float_id, safe_id, glsl_ext_id, 40, dot_id, eps_id]))
+            # %inv  = OpExtInst %float %glsl InverseSqrt(32) %safe
+            rewritten.append((12, [(6 << 16) | 12, float_id, inv_id, glsl_ext_id, 32, safe_id]))
+            # %n3   = OpVectorTimesScalar %v3float %coord %inv
+            rewritten.append((142, [(5 << 16) | 142, v3float_id, n3_id, coord_id, inv_id]))
+            # %res  = OpCompositeConstruct %v4float %n3 %one
+            rewritten.append((80, [(5 << 16) | 80, res_type, res_id, n3_id, one_id]))
+        elif op in (87, 88) and len(inst) >= 5 and inst[3] in non2d_loaded and v2float_id is not None:
             # OpImageSampleImplicitLod / ExplicitLod: type, result, sampled_img, coord, ...
             coord_id = inst[4]
             xy_id = bound
@@ -98,6 +151,11 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             # Insert OpTypeVector %v2float %float 2 right after OpTypeFloat 32
             rewritten.append((23, [(4 << 16) | 23, v2float_id, float_id, 2]))
             need_v2float_decl = False
+        if need_norm_consts and not inserted_norm_consts and op == 22 and len(inst) == 3 and inst[1] == float_id:
+            # OpConstant %float 1e-8f (0x322BCC77) and 1.0f (0x3F800000)
+            rewritten.append((43, [(4 << 16) | 43, float_id, eps_id, 0x322BCC77]))
+            rewritten.append((43, [(4 << 16) | 43, float_id, one_id, 0x3F800000]))
+            inserted_norm_consts = True
 
     # Pass 3: insert OpDecorate DescriptorSet 0 & Binding ubo_binding for pc_vars
     last_dec = -1

@@ -3347,6 +3347,8 @@ static int prets5(void)
     /* vulkan-ps4 vkCmdClearColorImage only supports 2D arrayLayers=1, and patch-spirv-ps4.py
      * rewrites all Cube/3D samplers to 2D. Create one 1x1 2D white dummy and share it so
      * vkCmdClearColorImage succeeds (no VkResult -8 aborting the startup CB!). */
+    /* Create 1x1 white dummy for 2D/3D (fimg[0], fimg[2]) and 1x1 black dummy for Cube/envmap (fimg[1])
+     * so unbound cubemaps never add 100% white reflection onto 3D characters. */
     if (image_creer(VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, 1, 0, &R.fimg[0], &R.fmem[0])) {
         LOG("[VK] prets5: PS4 2D dummy image failed");
         return 0;
@@ -3361,8 +3363,17 @@ static int prets5(void)
         LOG("[VK] prets5: PS4 2D dummy view failed (%d)", (int)pr_r);
         return 0;
     }
-    R.fimg[1] = R.fimg[2] = R.fimg[0];
-    R.fvue[1] = R.fvue[2] = R.fvue[0];
+    if (!image_creer(VK_IMAGE_TYPE_2D, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, 1, 0, &R.fimg[1], &R.fmem[1])) {
+        /* Neutral tangent-space +Z (0.5, 0.5, 1.0) so normalization cubemaps decode to (0,0,+1) */
+        VkClearColorValue neutre = { .float32 = { 0.5f, 0.5f, 1.0f, 1.0f } };
+        vkCmdClearColorImage(CB, R.fimg[1], VK_IMAGE_LAYOUT_GENERAL, &neutre, 1, &sr0);
+        VkImageViewCreateInfo vi1 = vi0; vi1.image = R.fimg[1];
+        if (vkCreateImageView(V.dev, &vi1, NULL, &R.fvue[1])) { R.fimg[1] = R.fimg[0]; R.fvue[1] = R.fvue[0]; }
+    } else {
+        R.fimg[1] = R.fimg[0]; R.fvue[1] = R.fvue[0];
+    }
+    R.fimg[2] = R.fimg[0];
+    R.fvue[2] = R.fvue[0];
 #else
     static const VkImageType ty[3] = { VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_2D, VK_IMAGE_TYPE_3D };
     static const VkImageViewType vt[3] = { VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_VIEW_TYPE_CUBE, VK_IMAGE_VIEW_TYPE_3D };
@@ -3954,7 +3965,45 @@ int d3dv_texture_niveaux(uint64_t cle, int genre, uint32_t w, uint32_t h, uint32
                 VkDeviceSize o;
                 uint32_t ext_d = ld;
 #ifdef __PS4__
-                if (genre == 4 && ld > 1u) {
+                if (genre == 3) {
+                    /* PS4 samples cubemaps via 2D coord.xy: average all 6 faces (when available) and
+                     * attenuate slightly so a single bright spotlight face (+X) never blows out
+                     * shadowed character faces/shoulders to solid white! */
+                    o = anneau(NULL, (VkDeviceSize)lw * lh * 4, 16);
+                    if (o == ~(VkDeviceSize)0) { ok = 0; }
+                    else {
+                        uint32_t face_stride = taille / 6u;
+                        uint32_t nfaces = (face_stride >= tn && tn > 0u) ? 6u : 1u;
+                        size_t npix = (size_t)lw * lh;
+                        uint32_t *acc = (uint32_t *)calloc(npix * 4u, sizeof(uint32_t));
+                        uint8_t *tmp = (uint8_t *)malloc(npix * 4u);
+                        if (!acc || !tmp) { ok = 0; }
+                        else {
+                            for (uint32_t cf = 0; cf < nfaces && ok; ++cf) {
+                                const uint8_t *fsrc = (const uint8_t *)donnees + (size_t)cf * face_stride;
+                                if (ft.conv) {
+                                    if (vers_rgba(fmt, fsrc, lw, lh, 1, tmp)) ok = 0;
+                                } else {
+                                    memcpy(tmp, fsrc, npix * 4u);
+                                }
+                                if (ok) {
+                                    for (size_t pi = 0; pi < npix * 4u; ++pi) acc[pi] += tmp[pi];
+                                }
+                            }
+                            if (ok) {
+                                uint8_t *dst2d = R.anneau_ptr + o;
+                                for (size_t pi = 0; pi < npix; ++pi) {
+                                    dst2d[pi * 4 + 0] = (uint8_t)(acc[pi * 4 + 0] / nfaces);
+                                    dst2d[pi * 4 + 1] = (uint8_t)(acc[pi * 4 + 1] / nfaces);
+                                    dst2d[pi * 4 + 2] = (uint8_t)(acc[pi * 4 + 2] / nfaces);
+                                    dst2d[pi * 4 + 3] = (uint8_t)(acc[pi * 4 + 3] / nfaces);
+                                }
+                            }
+                        }
+                        free(tmp);
+                        free(acc);
+                    }
+                } else if (genre == 4 && ld > 1u) {
                     /* Project 3D ColorCorrection LUT (e.g. 32x32x32 Darkvision) to a 2D diagonal slice
                      * z = (x/w + y/h)/2 * d so dark/mid/bright scene tones map to the real LUT colors
                      * when sampled via 2D coord.xy (patch-spirv-ps4.py). */

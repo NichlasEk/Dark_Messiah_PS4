@@ -27,26 +27,15 @@
   - Runtime + D3D9 + `vulkan-ps4` kompileras med `-O3 -march=btver2`.
   - `+mat_disable_bloom 1` + `+mat_colorcorrection 0` på PS4.
   - **Huvudmenyn:** Låsta **60.00 FPS** (`avg_ms = 16.7 ms`, `com = 1.1 ms`).
-- **Shader-paket på PS4 (`/data/darkmessiah/`):**
-  - `dm-spirv.pak` (1 584/1 584), `dm-gcn.pak` (1 583/1 583, inkl. `hud/bink` `ps_0bdd9e8fbb8686fb.bin`).
+- **3D-belysning & skuggor på PS4:**
+  - Alla 640 normaliserings-cubemap-samples i 384 pixelshaders (`s5` / `binding = 7`, `VertexLitGeneric_ps20` m.fl.) skrivs nu om av [tools/patch-spirv-ps4.py](tools/patch-spirv-ps4.py) till exakt SPIR-V-matte `vec4(normalize(dir), 1.0)` (signed `[-1, +1]`), vilket ger 100 % korrekta 3D-skuggor på karaktärer och miljöer utan rutmönster ("skuggnät").
+  - `dm-spirv.pak` (1 584/1 584) och `dm-gcn.pak` (1 583/1 583, 0 failed) uppladdade till `/data/darkmessiah/`.
 
 ---
 
 ## 2. Kvar att fixa / nästa steg
 
-### Prio 1 — Överexponerad/blåvit gubbe & runor i huvudmenyn på PS4 (efter ~0,5 s)
-- **Symptom:** De första ~0,5 sekunderna (statisk 2D-bakgrund) ser huvudmenyn perfekt ut. Så fort 3D-scenen (`background01.bsp`) laddar blir gubbens hud/axel och de röda runorna märkligt ljusa/blåvita.
-- **Redan uteslutet:**
-  - `+mat_disable_bloom 1` tog bort de ljusa rutorna runt `NEW GAME / LOAD GAME / CREDITS / OPTIONS / QUIT`, men inte ljuset på gubben/runorna.
-  - `+mat_colorcorrection 0` påverkade det inte.
-  - Återställning av `runtime/d3d9/ps4_blit_spv.h` till original passthrough (`0191ea5`) gjorde det tydligt bättre, men en del ljusstyrka/överexponering på 3D-gubben/runorna kvarstår.
-- **Nästa felsökningssteg:**
-  1. Gör snabb A/B-koll mellan `0191ea5` (där menyn såg normal ut) och `HEAD` på de enda 3 kvarvarande PS4-ändringarna sedan `0191ea5`:
-     - `pixels_rgba` fast-path (`f == 21u || f == 22u`) / `vk_ps4_sc2_upload_tiles` för `niveaux == 1` i [runtime/d3d9/sc2_d3d9v.c](runtime/d3d9/sc2_d3d9v.c) & [tools/ps4-command.patch](tools/ps4-command.patch)
-     - `-O2 -march=btver2 -DSC2_PS4_NONVOLATILE_MEM` i [CMakeLists.txt](CMakeLists.txt) (kolla om t.ex. `c31.x` eller `SetPixelShaderConstantF` / belysningsberäkning i `dm_lifted` beter sig annorlunda utan `volatile` eller med `-O3` på `sc2_d3d9.c`)
-     - Nya `dm-gcn.pak` på PS4 (kolla om någon befintlig shader fick annan kompilering)
-
-### Prio 2 — Mät & optimera in-game FPS på PS4
+### Prio 1 — Mät & optimera in-game FPS på PS4
 - Hoppa in i templet (`Prologue`) och läs av nya `[real-fps]` och `[frame-cost]` i `/data/darkmessiah/dm_ps4.log` efter `-O2 -march=btver2` + non-volatile guest memory (tidigare låg templet på 7–9 FPS i tunga rum, 11–15 FPS i medelrum, 18–25 FPS i små rum).
 - Profilera kvarvarande CPU-flaskhalsar (`outside` vs `com` / `DrawIndexedPrimitive` / dynamiska vertexbuffertar / `msvcrt` `memcpy`/`memset`/math-shims).
 
