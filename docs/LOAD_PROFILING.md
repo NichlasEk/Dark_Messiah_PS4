@@ -1,6 +1,9 @@
 # Loading diagnostics
 
-Install `DarkMessiah-Load-Profile2-20261207.pkg` from `/data/pkg` on the PS4.
+Install `DarkMessiah-Load-Fast1-20261207.pkg` from `/data/pkg` on the PS4.
+This CPU optimization candidate retains the working Profile 2 diagnostics.
+Repeat the same loading action as the baseline; the Profile 2 package remains
+available for comparison.
 It contains the matched Render Test 2 shaders and enables diagnostics by default.
 First start to the menu and verify `[load-sample]` / `[load-total]` records
 are present over FTP. Profile 1 used stderr and produced no diagnostic records

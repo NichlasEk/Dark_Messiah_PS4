@@ -329,3 +329,54 @@ First verify counters at the main menu before asking the user to repeat a full
 load. Preserve the running game and accepted Render Test 2 rollback.
 Profile 2 upload and full FTP readback verified 167378944 bytes with the matching
 hash above. The running application's files were not replaced.
+
+# Physical loading baseline and Load Fast 1 CPU experiment
+
+Profile 2 output is verified on PS4. Saved log:
+`build-ps4/load-profile2/physical/menu-check.log`; process CPU is valid and all
+operation CPU-missing counters are zero. First map-start to lightmaps interval:
+32.627 s elapsed, 25.008 process CPU seconds, 8.205 s summed fread wall time,
+0.128 s Steam-lock wait. These clocks overlap and are not additive. A second
+map-start to renderer-init interval is 20.343 s elapsed / 15.268 s process CPU /
+5.439 s read wall / 0.028 s Steam-lock wait. Neither end marker proves final
+scene visibility. Lock contention is a lower priority than CPU and read cost.
+
+Load Fast 1 targets the measured string work. The original engine stricmp TLS
+and locale setup stays intact; its ASCII-safe loop can compare whole strings
+using native locals. Non-ASCII bytes, other locale rules and out-of-arena
+pointers leave CPU state untouched and fall back to the original loop. The
+original subtraction/epilogue supplies exact flags and preserved registers.
+The material-system copy of lowercase receives the previously tested guarded
+ASCII fast path. Every changed lifted body is fingerprint-checked before any
+post-lift output is written; reapplying the step is idempotent.
+
+`tests/test_stricmp_hotpath.py` compares the original locally lifted function
+with the optimized function across 270324 cases in each of two memory modes:
+all pairs of byte values, locale branches and refresh, case changes, prefixes,
+embedded NUL, high bytes and long strings. Full CPU/register/flags state matches.
+Dead callee scratch writes differ as in the earlier lowercase fast path.
+A representative million-comparison host microbenchmark, against the existing
+lowercase-optimized baseline, measured 0.909 -> 0.101 s (normal memory) and
+0.755 -> 0.098 s (PS4 memory model on host). These are not Jaguar or loading-time
+measurements. The earlier lowercase regression also still passes.
+
+Native integration used baseline/fast/fast/baseline order, the same isolated game
+configuration and `+map l00`, 200 headless readback frames, diagnostics enabled
+for both variants. All four exits were zero. Map-start -> lightmaps wall times
+were 11.978796 / 9.657043 / 9.646716 / 11.965074 s; process CPU seconds were
+11.955478 / 9.639786 / 9.583215 / 11.965191. Average elapsed improved 19.4%
+(11.971935 -> 9.651880 s). Each interval had exactly 77571 VPK reads returning
+359770474 bytes, 2 loose reads returning 761400 bytes and 10187 Steam opens.
+Artifacts: `build-ps4/load-fast1/comparison.json` and numbered logs. This is native
+Linux evidence with warm caches, not a Jaguar benchmark or final visible-load
+measurement. The physical gain still needs the same user loading action.
+
+Linux and PS4 builds pass. Load Fast 1 package passes all 29 validation checks:
+`build-ps4/load-fast1/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+SHA-256: `6f041ad147cd0f3142c4c44669b4dcda6c441012de700318478db3b7323009f3`.
+Diagnostics stay enabled to compare against Profile 2. Earlier packages remain
+available unchanged as rollback.
+
+FTP delivery verified by full readback: 167378944 bytes at
+`/data/pkg/DarkMessiah-Load-Fast1-20261207.pkg` on `192.168.32.242:2121`,
+matching the SHA-256 above. Live game data and saves were not replaced.

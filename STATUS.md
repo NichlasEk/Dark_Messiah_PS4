@@ -1,11 +1,19 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
-**2026-12-07 — Load Profile 2 diagnostic candidate:** measures the actual
-Steam/VPK and Win32 file paths, lock waits, CPU time and loading milestones.
-Native integration and package validation pass; PS4 measurement is pending.
-Profile 1 ran but produced no diagnostic records on PS4; version 2 uses the
-working direct PS4 log writer. Verify counters at the menu before a long load.
-Package: `/data/pkg/DarkMessiah-Load-Profile2-20261207.pkg` on `.242`.
+**2026-12-07 — Load Fast 1 CPU candidate:** native ABBA testing reduced the
+map-start to lightmaps interval from 11.972 s to 9.652 s on average (19.4%).
+All four runs read identical byte counts and completed successfully. Guarded
+ASCII string comparisons and material lowercase now avoid repeated lifted work;
+540648 differential cases pass across two host memory configurations. Linux and
+PS4 builds and all 29 package checks pass. PS4 speedup remains unmeasured.
+Package: `/data/pkg/DarkMessiah-Load-Fast1-20261207.pkg` on `.242`.
+SHA-256: `6f041ad147cd0f3142c4c44669b4dcda6c441012de700318478db3b7323009f3`.
+Diagnostics remain enabled for comparison with the preserved Profile 2 package.
+
+**2026-12-07 — Load Profile 2 measured on physical PS4:** the first map-start
+to lightmaps interval was 32.627 s elapsed / 25.008 process CPU seconds, with
+8.205 s summed read wall time and 0.128 s Steam-lock wait. These clocks overlap.
+The direct log writer and CPU clocks work; this marker is not final scene visibility.
 Instructions and counter limits: [docs/LOAD_PROFILING.md](docs/LOAD_PROFILING.md).
 
 **2026-12-07 — Render Test 2 starts on physical PS4:** user reports that it
