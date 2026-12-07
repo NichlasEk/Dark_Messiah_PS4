@@ -182,12 +182,14 @@ static PFN_vkGetInstanceProcAddr gipa;
     X(vkCmdBindDescriptorSets) X(vkCmdBlitImage) X(vkCreateFence) X(vkWaitForFences) X(vkResetFences) \
     X(vkDestroyFence) X(vkCreateSemaphore) X(vkDestroySemaphore) \
     X(vkCreateQueryPool) X(vkDestroyQueryPool) X(vkCmdResetQueryPool) \
+    X(vkCmdBeginQuery) X(vkCmdEndQuery) X(vkGetFenceStatus) \
     X(vkCmdWriteTimestamp) X(vkGetQueryPoolResults)   /* passe 10s (chrono GPU) */ \
     X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkDestroyPipelineCache)   /* passe 10s (cache de pipelines) */ \
     X(vkCreateSwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
 #define DECL(f) static PFN_##f f;
 VK_GLOBAL(DECL) VK_INSTANCE(DECL) VK_DEVICE(DECL)
 
+static int oq_precise;
 /* ---- état ------------------------------------------------------------------- */
 typedef struct {
     uint64_t cle;
@@ -1219,6 +1221,8 @@ static int init_interne(void)
     V.bc = V.bc_device && !V.sans_bc;
     fdon.textureCompressionBC = (VkBool32)V.bc;
     fdon.samplerAnisotropy = fd.samplerAnisotropy;
+    fdon.occlusionQueryPrecise = fd.occlusionQueryPrecise;
+    oq_precise = fd.occlusionQueryPrecise;
     V.aniso_max = fd.samplerAnisotropy ? pp.limits.maxSamplerAnisotropy : 0.f;
     V.biais_max = pp.limits.maxSamplerLodBias;
 #ifdef __APPLE__
@@ -1465,9 +1469,47 @@ static VkFramebuffer ps4_get_fb(VkRenderPass rp, VkImageView cv, VkImageView dv,
 }
 #endif
 
+/* Each D3D query accumulates segments when render passes/submissions split.
+ * Fence serials prevent a freshly reset query from returning its OLD result. */
+#define OQ_MAX 256
+#define OQ_SEGMENTS 64
+typedef struct {
+    VkQueryPool pool;
+    unsigned segments;
+    int begun, ended, open, failed;
+    uint64_t required_serial;
+} OcclusionQuery;
+static OcclusionQuery oq[OQ_MAX];
+static int oq_active = -1;
+static uint64_t oq_serial, oq_completed, oq_slot_serial[EN_VOL];
+static void oq_end_segment(void)
+{
+    if (oq_active < 0 || !oq[oq_active].open) return;
+    OcclusionQuery *q = &oq[oq_active];
+    vkCmdEndQuery(CB, q->pool, q->segments - 1);
+    q->open = 0;
+    q->required_serial = oq_serial + 1;
+}
+static void oq_prepare_segment(void)
+{
+    if (oq_active < 0) return;
+    OcclusionQuery *q = &oq[oq_active];
+    if (q->segments >= OQ_SEGMENTS) { q->failed = 1; return; }
+    vkCmdResetQueryPool(CB, q->pool, q->segments, 1);
+}
+static void oq_begin_segment(void)
+{
+    if (oq_active < 0) return;
+    OcclusionQuery *q = &oq[oq_active];
+    if (q->failed) return;
+    vkCmdBeginQuery(CB, q->pool, q->segments++, VK_QUERY_CONTROL_PRECISE_BIT);
+    q->open = 1;
+}
+
 static void rendu_fermer(void)
 {
     if (V.rendu < 0) return;
+    oq_end_segment();
 #ifdef __PS4__
     vkCmdEndRenderPass(CB);
 #else
@@ -1497,6 +1539,7 @@ static void rendu_ouvrir_st(int id, int ds, int st, int srgb)
     if (V.rendu == id && V.rendu_ds == ds && (V.rendu_st == st || V.rendu_st) && V.rendu_srgb == srgb) return;
     cb_ouvrir();
     rendu_fermer();
+    oq_prepare_segment();
     cible *t = &V.c[id];
     VkRenderingAttachmentInfo att = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                                       .imageView = srgb ? t->vue_srgb : t->vue,
@@ -1529,6 +1572,7 @@ static void rendu_ouvrir_st(int id, int ds, int st, int srgb)
     vkCmdBeginRendering(CB, &ri);
 #endif
     V.rendu = id; V.rendu_ds = ds; V.rendu_st = st; V.rendu_srgb = srgb;
+    oq_begin_segment();
 }
 
 /* ---- passe 10r (v13) : deux frames en vol — soumission, fences, libérations ----------
@@ -1572,6 +1616,7 @@ static void empl_attendre(int i)   /* attends la fence d'un emplacement en vol (
     if (ta) sc2_att_fin(ATT_VK_FENCE, 0, ta, 0);
     V.ms_attentes += maintenant_ms() - t0;
     V.n_attentes_fence++;
+    if (oq_slot_serial[i] > oq_completed) oq_completed = oq_slot_serial[i];
     V.empl[i].en_cours = 0;
     chrono_relever(i);                   /* passe 10s : fence passée → ses timestamps sont lisibles */
 }
@@ -1741,6 +1786,7 @@ static int soumettre(void)
     uint64_t submit_start = sceKernelGetProcessTime();
 #endif
     VkResult r = vkQueueSubmit(V.q, 1, &si, mode_synchrone() ? VK_NULL_HANDLE : V.empl[V.cur].fence);
+    if (!r) oq_slot_serial[V.cur] = ++oq_serial;
 #ifdef __PS4__
     g_ps4_perf.queue_submit_us += sceKernelGetProcessTime() - submit_start;
 #endif
@@ -1818,6 +1864,86 @@ static int attendre_tout(int motif)
     for (int i = 0; i < V.n_empl; i++) { chrono_relever(i); empl_liberer(i); empl_pool_raz(i); }   /* passe 10s en tête : fences passées */
     return r;
 }
+
+int d3dv_query_supported(void) { return V.actif && oq_precise; }
+int d3dv_query_create(void)
+{
+    if (!d3dv_query_supported()) return -1;
+    pthread_mutex_lock(&g_mu);
+    int id;
+    for (id = 0; id < OQ_MAX && oq[id].pool; ++id) {}
+    if (id < OQ_MAX) {
+        VkQueryPoolCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType = VK_QUERY_TYPE_OCCLUSION, .queryCount = OQ_SEGMENTS };
+        memset(&oq[id], 0, sizeof oq[id]);
+        if (vkCreateQueryPool(V.dev, &ci, NULL, &oq[id].pool)) id = -1;
+    } else id = -1;
+    pthread_mutex_unlock(&g_mu);
+    return id;
+}
+void d3dv_query_destroy(int id)
+{
+    if (id < 0 || id >= OQ_MAX || !oq[id].pool) return;
+    pthread_mutex_lock(&g_mu);
+    if (oq_active == id) { rendu_fermer(); oq_active = -1; }
+    attendre_tout(AT_DESTRUCTION);
+    vkDestroyQueryPool(V.dev, oq[id].pool, NULL);
+    memset(&oq[id], 0, sizeof oq[id]);
+    pthread_mutex_unlock(&g_mu);
+}
+static int oq_ready(OcclusionQuery *q, int flush)
+{
+    if (!q->ended || q->failed) return -1;
+    if (!q->segments) return 1;
+    if (flush && q->required_serial > oq_serial && soumettre()) return -1;
+    if (mode_synchrone()) {
+        if (q->required_serial <= oq_serial) oq_completed = oq_serial;
+    } else {
+        for (int i = 0; i < V.n_empl; ++i)
+            if (oq_slot_serial[i] > oq_completed &&
+                vkGetFenceStatus(V.dev, V.empl[i].fence) == VK_SUCCESS)
+                oq_completed = oq_slot_serial[i];
+    }
+    return q->required_serial <= oq_completed;
+}
+int d3dv_query_issue(int id, int begin)
+{
+    if (id < 0 || id >= OQ_MAX || !oq[id].pool) return -1;
+    pthread_mutex_lock(&g_mu);
+    OcclusionQuery *q = &oq[id];
+    int result = -1;
+    if (begin) {
+        if (oq_active < 0 && (!q->ended || oq_ready(q, 0) == 1)) {
+            rendu_fermer();
+            q->segments = 0; q->failed = 0; q->ended = 0; q->begun = 1;
+            q->required_serial = 0; oq_active = id; result = 0;
+        }
+    } else if (oq_active == id && q->begun) {
+        rendu_fermer(); oq_active = -1; q->begun = 0; q->ended = 1; result = 0;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return result;
+}
+/* 1=ready (including a genuine zero count), 0=pending, -1=invalid/error. */
+int d3dv_query_result(int id, uint32_t *pixels, int flush)
+{
+    if (id < 0 || id >= OQ_MAX || !oq[id].pool) return -1;
+    pthread_mutex_lock(&g_mu);
+    OcclusionQuery *q = &oq[id];
+    int result = oq_ready(q, flush);
+    uint64_t counts[OQ_SEGMENTS], total = 0;
+    if (result == 1 && q->segments) {
+        VkResult r = vkGetQueryPoolResults(V.dev, q->pool, 0, q->segments,
+            q->segments * sizeof(uint64_t), counts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+        if (r == VK_NOT_READY) result = 0;
+        else if (r != VK_SUCCESS) result = -1;
+        else for (unsigned i = 0; i < q->segments; ++i) total += counts[i];
+    }
+    if (result == 1 && pixels) *pixels = total > UINT32_MAX ? UINT32_MAX : (uint32_t)total;
+    pthread_mutex_unlock(&g_mu);
+    return result;
+}
+
 
 /* passe 10r : libération différée d'un VkBuffer remplacé — des draws d'une soumission EN VOL
  * peuvent encore le lire à l'exécution. Il part dans la liste de l'emplacement EN COURS

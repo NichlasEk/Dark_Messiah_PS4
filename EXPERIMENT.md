@@ -128,3 +128,24 @@ Correction to the earlier query summary: `v_CreateQuery` explicitly rejects
 occlusion type 9 with D3DERR_NOTAVAILABLE, so its zero-filled `q_GetData` is
 not currently reached for occlusion. The HDR investigation must test actual
 query support, not assume a zero-count response was observed.
+
+# Follow-up 2 — measured occlusion queries for HDR
+
+D3D9 occlusion queries now use Vulkan precise counters. Counts accumulate across
+render-pass/submission splits; fence serials prevent stale results when a pool
+is reused. Pending polls leave output untouched and return S_FALSE, FLUSH submits
+without a CPU wait, and genuine zero counts remain zero. Nested simultaneous
+queries and more than 64 render-pass segments per query are unsupported and
+return errors. The Eyes zero-exposure safeguard remains in place.
+
+Linux and PS4 builds pass. `sh tests/run_occlusion.sh` passes asynchronous and
+synchronous Vulkan modes: visible 2048, fully occluded 0, repeated reuse, pending
+result preservation and empty queries. A bounded native l00 run reached 600
+presents, created 32 queries and returned nonzero measured counts (27535, 19165,
+90352, etc.). Eyes c30.x stayed at 1 in sampled draw logs; this is native evidence,
+not PS4 proof or sufficient evidence of correct adaptive exposure.
+
+The native run exited with SIGSEGV AFTER LauncherMain returned. Journal stack
+shows a guest worker inside recomp_win32_sc_dispatch while main frees cpu.mem;
+this is a shutdown-lifetime defect separate from rendering. Keep it visible
+when assessing full-run success. Artifacts: `followups/stage2/`.

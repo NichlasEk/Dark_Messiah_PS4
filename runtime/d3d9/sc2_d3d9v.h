@@ -149,4 +149,11 @@ int d3dv_en_vol(void);                      /* 1 : deux frames en vol ; 0 : sync
 void d3dv_oublier(const uint32_t *objs, int n);
 void d3dv_oublis(uint64_t *tex, uint64_t *tam, int *tex_vivantes, int *tam_vivants, uint64_t *cibles, int *cibles_vivantes);
 
+/* Real asynchronous D3D9 occlusion query bridge. */
+int d3dv_query_supported(void);
+int d3dv_query_create(void);
+void d3dv_query_destroy(int id);
+int d3dv_query_issue(int id, int begin);
+int d3dv_query_result(int id, uint32_t *pixels, int flush);
+
 #endif

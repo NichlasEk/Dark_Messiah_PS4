@@ -357,15 +357,43 @@ static com_meth M_IB[] = { IUNK, RES, { "Lock", 4, b_Lock, 0 }, { "Unlock", 0, m
 
 /* Requêtes : GetData rend S_OK et des zéros (occlusion : 0 pixel ; event : fini). */
 static uint32_t q_GetType(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (void)a; return rd32(s + O_FMT); }
-static uint32_t q_GetDataSize(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (void)s; (void)a; return 8; }
+static uint32_t q_GetDataSize(CPU *c, uint32_t s, const uint32_t *a)
+{ (void)c; (void)a; return rd32(s + O_FMT) == 9 || rd32(s + O_FMT) == 8 ? 4 : 8; }
+static uint32_t q_Issue(CPU *c, uint32_t s, const uint32_t *a)
+{
+    (void)c;
+    if (rd32(s + O_FMT) != 9) return 0;
+    if (A(0) != 1 && A(0) != 2) return 0x8876086cu;
+    return d3dv_query_issue((int)rd32(s + O_AUX) - 1, A(0) == 2) ? 0x8876086cu : 0;
+}
+static uint32_t q_Release(CPU *c, uint32_t s, const uint32_t *a)
+{
+    if (rd32(s + O_REF) == 1 && rd32(s + O_FMT) == 9) {
+        d3dv_query_destroy((int)rd32(s + O_AUX) - 1);
+        wr32(s + O_AUX, 0);
+    }
+    return m_Release(c, s, a);
+}
 static uint32_t q_GetData(CPU *c, uint32_t s, const uint32_t *a)
 {
-    (void)c; (void)s;
+    (void)c;
+    if (rd32(s + O_FMT) == 9) {
+        if ((A(0) && A(1) != 4) || (!A(0) && A(1)) || (A(2) & ~1u)) return 0x8876086cu;
+        uint32_t pixels = 0;
+        int result = d3dv_query_result((int)rd32(s + O_AUX) - 1, &pixels, A(2) & 1u);
+        if (result < 0) return 0x8876086cu;
+        if (!result) return 1; /* S_FALSE: leave the output untouched. */
+        if (A(0)) wr32(A(0), pixels);
+        static unsigned samples;
+        if (++samples <= 12 || samples % 1000 == 0)
+            sc2_log("[occlusion] result=%u pixels=%u", samples, pixels);
+        return 0;
+    }
     if (A(0) && A(1)) { memset(GPTR(A(0)), 0, A(1)); if (rd32(s + O_FMT) == 8 && A(1) >= 4) wr32(A(0), 1); }
     return 0;
 }
-static com_meth M_QUERY[] = { IUNK, { "GetDevice", 1, m_GetDevice, 0 }, { "GetType", 0, q_GetType, 0 },
-    { "GetDataSize", 0, q_GetDataSize, 0 }, { "Issue", 1, m_ok, 0 }, { "GetData", 3, q_GetData, 0 } };
+static com_meth M_QUERY[] = { { "QueryInterface", 2, m_QueryInterface, 0 }, { "AddRef", 0, m_AddRef, 0 }, { "Release", 0, q_Release, 0 }, { "GetDevice", 1, m_GetDevice, 0 }, { "GetType", 0, q_GetType, 0 },
+    { "GetDataSize", 0, q_GetDataSize, 0 }, { "Issue", 1, q_Issue, 0 }, { "GetData", 3, q_GetData, 0 } };
 static com_meth M_VS[] = { IUNK, { "GetDevice", 1, m_GetDevice, 0 }, { "GetFunction", 2, m_invalid, 0 } };
 static com_meth M_PS[] = { IUNK, { "GetDevice", 1, m_GetDevice, 0 }, { "GetFunction", 2, m_invalid, 0 } };
 static com_meth M_DECL[] = { IUNK, { "GetDevice", 1, m_GetDevice, 0 }, { "GetDeclaration", 2, m_invalid, 0 } };
@@ -2245,11 +2273,18 @@ static uint32_t v_GetIndices(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (
 static uint32_t v_CreateQuery(CPU *c, uint32_t s, const uint32_t *a)
 {
     (void)c; (void)s;
-    /* D3DQUERYTYPE_OCCLUSION (9): returning 0 pixels makes Source Engine cull 3D geometry
-     * and zero out HDR auto-exposure; report D3DERR_NOTAVAILABLE so Source uses direct rendering. */
     if (A(0) == 9u) {
-        if (A(1)) wr32(A(1), 0);
-        return 0x8876086Au; /* D3DERR_NOTAVAILABLE */
+        if (!d3dv_query_supported()) {
+            if (A(1)) wr32(A(1), 0);
+            return 0x8876086au;
+        }
+        if (!A(1)) return 0;
+        int id = d3dv_query_create();
+        if (id < 0) { wr32(A(1), 0); return 0x8876086au; }
+        uint32_t q = obj_new(&K_QUERY, 0);
+        wr32(q + O_FMT, 9); wr32(q + O_AUX, (uint32_t)(id + 1)); wr32(A(1), q);
+        sc2_log("[occlusion] created GPU query %d", id);
+        return 0;
     }
     if (!A(1)) return 0;                      /* ppQuery NULL : test de support → D3D_OK */
     uint32_t q = obj_new(&K_QUERY, 0); wr32(q + O_FMT, A(0)); wr32(A(1), q); return 0;
