@@ -34,6 +34,7 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
     cube_vars = set()
     var_bindings = {}             # var_id -> Vulkan binding number
     non2d_loaded = set()          # result_id of OpLoad of non2d_vars
+    env_cube_loaded = set()       # result_id of OpLoad of Dim=Cube envmap sampler (binding != 7)
     norm_cube_loaded = set()      # result_id of OpLoad of binding=7 (D3D9 s5) Cube normalization sampler
     glsl_ext_id = None
     float_id = None
@@ -83,8 +84,11 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
         elif op == 61 and len(inst) >= 4:  # OpLoad: type, result, ptr
             if inst[1] in non2d_sampled_types or inst[3] in non2d_vars:
                 non2d_loaded.add(inst[2])
-            if inst[3] in cube_vars and var_bindings.get(inst[3]) == 7:
-                norm_cube_loaded.add(inst[2])
+            if inst[3] in cube_vars:
+                if var_bindings.get(inst[3]) == 7:
+                    norm_cube_loaded.add(inst[2])
+                else:
+                    env_cube_loaded.add(inst[2])
         elif op == 71 and len(inst) >= 4 and inst[2] == 33:  # OpDecorate Binding
             var_bindings[inst[1]] = inst[3]
             if inst[3] > max_binding:
@@ -103,19 +107,28 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
         need_v2float_decl = True
 
     need_norm_consts = bool(norm_cube_loaded and glsl_ext_id is not None and float_id is not None and v3float_id is not None)
+    need_env_consts = bool(env_cube_loaded and float_id is not None and v2float_id is not None)
     eps_id = None
     one_id = None
+    half_id = None
+    v2half_id = None
     if need_norm_consts:
         eps_id = bound; bound += 1
         one_id = bound; bound += 1
+    if need_env_consts:
+        half_id = bound; bound += 1
+        v2half_id = bound; bound += 1
 
     # Pass 2:
     # - For Source Engine signed normalization cubemap (D3D9 s5 = Vulkan binding 7, Dim=Cube):
     #   replace OpImageSampleImplicitLod/ExplicitLod with exact vec4(normalize(coord.xyz), 1.0)
     #   so 3D character shadows & ambient cube sign checks work 100% identically to DX9!
-    # - For other 3D/Cube samplers: insert OpVectorShuffle %v2float %coord %coord 0 1
+    # - For $envmap Cube samplers (binding != 7): map reflection coord.xy from [-1, +1] -> [0, 1]
+    #   via (coord.xy * 0.5 + 0.5) so 75% of reflections aren't clamped to black edge pixel (0,0)!
+    # - For 3D samplers: insert OpVectorShuffle %v2float %coord %coord 0 1
     rewritten = []
     inserted_norm_consts = False
+    inserted_env_consts = False
     for op, inst in insts:
         if op in (87, 88) and len(inst) >= 5 and inst[3] in norm_cube_loaded and need_norm_consts:
             res_type = inst[1]
@@ -135,6 +148,17 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             rewritten.append((142, [(5 << 16) | 142, v3float_id, n3_id, coord_id, inv_id]))
             # %res  = OpCompositeConstruct %v4float %n3 %one
             rewritten.append((80, [(5 << 16) | 80, res_type, res_id, n3_id, one_id]))
+        elif op in (87, 88) and len(inst) >= 5 and inst[3] in env_cube_loaded and need_env_consts:
+            coord_id = inst[4]
+            xy_id = bound; bound += 1
+            sc_id = bound; bound += 1
+            uv_id = bound; bound += 1
+            rewritten.append((79, [(7 << 16) | 79, v2float_id, xy_id, coord_id, coord_id, 0, 1]))
+            rewritten.append((142, [(5 << 16) | 142, v2float_id, sc_id, xy_id, half_id]))
+            rewritten.append((129, [(5 << 16) | 129, v2float_id, uv_id, sc_id, v2half_id]))
+            inst = list(inst)
+            inst[4] = uv_id
+            rewritten.append((op, inst))
         elif op in (87, 88) and len(inst) >= 5 and inst[3] in non2d_loaded and v2float_id is not None:
             # OpImageSampleImplicitLod / ExplicitLod: type, result, sampled_img, coord, ...
             coord_id = inst[4]
@@ -151,11 +175,20 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
             # Insert OpTypeVector %v2float %float 2 right after OpTypeFloat 32
             rewritten.append((23, [(4 << 16) | 23, v2float_id, float_id, 2]))
             need_v2float_decl = False
+            if need_env_consts and not inserted_env_consts:
+                rewritten.append((43, [(4 << 16) | 43, float_id, half_id, 0x3F000000]))
+                rewritten.append((44, [(5 << 16) | 44, v2float_id, v2half_id, half_id, half_id]))
+                inserted_env_consts = True
         if need_norm_consts and not inserted_norm_consts and op == 22 and len(inst) == 3 and inst[1] == float_id:
             # OpConstant %float 1e-8f (0x322BCC77) and 1.0f (0x3F800000)
             rewritten.append((43, [(4 << 16) | 43, float_id, eps_id, 0x322BCC77]))
             rewritten.append((43, [(4 << 16) | 43, float_id, one_id, 0x3F800000]))
             inserted_norm_consts = True
+        if need_env_consts and not inserted_env_consts and op == 23 and len(inst) == 4 and inst[1] == v2float_id:
+            # Insert OpConstant %float 0.5f (0x3F000000) and OpConstantComposite %v2float 0.5, 0.5 right after %v2float
+            rewritten.append((43, [(4 << 16) | 43, float_id, half_id, 0x3F000000]))
+            rewritten.append((44, [(5 << 16) | 44, v2float_id, v2half_id, half_id, half_id]))
+            inserted_env_consts = True
 
     # Pass 3: insert OpDecorate DescriptorSet 0 & Binding ubo_binding for pc_vars
     last_dec = -1
