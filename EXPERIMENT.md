@@ -227,3 +227,47 @@ new PKG; no external shader replacement is needed. Observe Phenrig's eyes and
 exposure over the intro, shiny materials while changing view direction, particle
 effects, and the same scene's frame times. Keep host results, FTP delivery and
 actual PS4 observations separate. Rollback: reinstall the existing Eyes-Fix1 PKG.
+
+# Render Test 2 — initial physical feedback and loading audit
+
+The user reports: "det startar och det ser rätt bra ut mer än så törs jag inte
+säga". Record this as physical startup and broadly positive appearance, not
+specific acceptance of HDR, every reflection/particle effect, or a performance
+measurement. The accepted test artifact remains Render Test 2 with the hash
+above; no replacement package was built for this investigation.
+
+Fresh console log downloaded to `build-ps4/loading-audit/physical-render2.log`:
+- Both bundled atlas packs open successfully (1774 SPIR-V, 1772 GCN entries).
+- Last logged GCN counter is 160 hits / 6 runtime compiles. The many
+  `compile_shader:` messages include cache returns, so they do not prove repeated
+  compiler work. Shader compilation is not the first optimization target.
+- Pipeline cache persistence fails at relative `vk-pipelines.bin` with Invalid
+  argument. It needs a writable /data path. Its effect on loading is unmeasured;
+  the existing offline GCN cache already handles most shader code.
+- First-present log reports dt=9305 ms. Other frame intervals span movies, menus
+  and loading, so these logs cannot establish a clean new-game load duration.
+
+Concrete I/O constraints in runtime/recomp_win32.c: ReadFile holds one global
+file-table mutex while seeking and fread-ing, including OVERLAPPED requests.
+These requests complete synchronously. Reads on different handles therefore
+cannot overlap. Path resolution also performs stat/directory traversal for
+uncached names; an existing negative cache already avoids repeated missing-file
+searches. Neither lock contention nor disk time is measured by the current log.
+
+Next discriminating PS4 experiment: time path resolution, file-lock wait,
+read/seek time and bytes, plus DLL loading and the transition from Spawn Server
+to the first scene draw. Keep startup and new-game/save-load measurements
+separate. If I/O dominates, use per-handle lifetime-safe locking and bounded
+archive read-ahead before considering full asynchronous completion. If guest CPU
+work dominates, profile material parsing/string comparison and conversion helpers.
+Do not preload entire game archives or claim a speedup without a timed comparison.
+
+Current-binary native loading-oriented profile (`--novid +map l00`, 200 presents,
+8 GiB limit, 90-second cap) completed with exit 0 and 3935 samples, zero lost.
+`202b15af` remains 8.42% and `202ca80d` 7.72% of weighted CPU samples; the
+materialsystem lowercase copy `00ce182e` is another 2.40%. This capture includes
+startup, level loading and early scene rendering; it is not a pure loading timer
+and CPU sampling does not account for time asleep waiting for storage. It gives
+a concrete next CPU target: optimize whole eligible string comparisons and
+review duplicate locale helpers with the same differential-test discipline.
+Evidence: `loading-audit/native.log`, `perf.data`, `profile.txt`.

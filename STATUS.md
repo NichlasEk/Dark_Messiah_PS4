@@ -1,6 +1,8 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
-**2026-12-07 — Render Test 2 delivered, physical test pending:** all four
+**2026-12-07 — Render Test 2 starts on physical PS4:** user reports that it
+starts and looks fairly good; detailed visual and performance checks remain.
+Previous delivery evidence: all four
 follow-ups have host-tested candidates: missing ps_1_x shaders, measured
 occlusion queries, six-face environment reflections, and a profiled ASCII
 lowercase fast path. Linux A/B (600 presents each) used about 9.1% less CPU time;
@@ -11,7 +13,8 @@ unique GCN shaders, with zero compile failures. The 160 MiB test package passed
 SHA-256: `2adf73323416ad6114c161caf254bcebc8f063ca11f3a65b1dde2fc2e3dd410f`.
 Its matched `*-atlas1.pak` shaders are bundled in `/app0/data`; only the PKG
 needs installing. The older external packs and exact Eyes-Fix1 rollback are
-preserved. Test exposure/eyes, reflections, particles and frame times on PS4.
+preserved. Detailed exposure/eyes, reflections, particles and frame-time checks
+on PS4 remain pending.
 See [EXPERIMENT.md](EXPERIMENT.md) for measurements and limitations.
 
 **2026-12-07 — Phenrig eyes verified on physical PS4:** Eyes-Fix1 restores
