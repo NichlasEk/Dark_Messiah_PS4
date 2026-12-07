@@ -271,3 +271,36 @@ and CPU sampling does not account for time asleep waiting for storage. It gives
 a concrete next CPU target: optimize whole eligible string comparisons and
 review duplicate locale helpers with the same differential-test discipline.
 Evidence: `loading-audit/native.log`, `perf.data`, `profile.txt`.
+
+# Load Profile 1 instrumentation — 2026-12-07
+
+Built optional diagnostic counters and an independent two-second reporter,
+with elapsed/process/thread CPU clocks, completed-call counts/bytes/maxima and
+engine phase markers. Added a summary tool and a regression exercising concurrent
+reads, sleep versus CPU accounting, phase markers, opt-out and log parsing.
+Linux and PS4 builds pass; the diagnostic PS4 build uses
+`DM_LOAD_PROFILE_DEFAULT=ON`. See docs/LOAD_PROFILING.md for scope and interpretation.
+
+The first integration run revealed that Win32 ReadFile barely participates:
+only one call, while the actual game-file traffic goes through the Steam/VPK
+bridge. Expanded coverage to its logical opens, shared lock, archive and loose
+reads and seeks. This corrects the earlier emphasis on the Win32 lock as a
+candidate bottleneck; the Steam lock is the relevant one to measure here.
+The preliminary Win32-only package was superseded before final handoff.
+
+Final native l00 integration completed normally (exit 0, 200 HAL frames;
+D3D Present count includes extra internal presents). Counters include 79,566
+VPK reads, 3,632 loose reads, 120,256 Steam-lock acquisitions and 11,532 logical
+Steam opens. Wall/thread CPU values and all phase markers parse successfully.
+These are host validation results with warm caches, not a PS4 loading diagnosis.
+Evidence is in `build-ps4/load-profile/native-vpk.log` and `native-vpk-summary.txt`.
+
+Final candidate: `build-ps4/load-profile/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+Title: Dark Messiah - Load Profile 1. Package checks: 29 passed.
+SHA-256: `8ff611f49465ea60274c128c661c71e02d5c8a59fa439215137e2fad0265ff20`.
+Target: `.242:/data/pkg/DarkMessiah-Load-Profile1-20261207.pkg`.
+Physical measurement is pending. Run the slow load, wait about ten seconds after
+the scene becomes visible, then retrieve dm_ps4.log before restarting the app.
+Final upload and full FTP readback verified all 167378944 bytes with the SHA-256
+above. The superseded Win32-only diagnostic package was removed from the FTP
+handoff; the existing Render Test 2 and Eyes-Fix1 packages remain available.

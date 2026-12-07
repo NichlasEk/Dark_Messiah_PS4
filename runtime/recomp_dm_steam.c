@@ -1,3 +1,4 @@
+#include "dm_load_profile.h"
 #include "recomp_cpu.h"
 
 #include <ctype.h>
@@ -37,6 +38,20 @@ static void steam_pump_wayland_keepalive(void) {
 #define DM_STEAM_VTABLE_SLOTS     256u
 
 static pthread_mutex_t g_steam_mtx = PTHREAD_MUTEX_INITIALIZER;
+static void profile_steam_lock(void) {
+    DmLoadSpan t=dm_load_begin(); pthread_mutex_lock(&g_steam_mtx);
+    dm_load_end(DM_LOAD_STEAM_LOCK,t,0);
+}
+static FILE *load_fopen(const char *path,const char *mode) {
+    DmLoadSpan t=dm_load_begin(); FILE *f=fopen(path,mode);dm_load_end(DM_LOAD_OPEN,t,0);return f;
+}
+static int load_fseek(FILE *f,long offset,int whence) {
+    DmLoadSpan t=dm_load_begin();int r=fseek(f,offset,whence);dm_load_end(DM_LOAD_SEEK,t,0);return r;
+}
+static size_t load_fread(void *p,size_t size,size_t n,FILE *f,int kind) {
+    DmLoadSpan t=dm_load_begin();size_t r=fread(p,size,n,f);dm_load_end(kind,t,r*size);return r;
+}
+
 static uint32_t g_steam_obj_va = 0;
 static uint32_t g_steam_vtable_va = 0;
 
@@ -140,14 +155,14 @@ static const VpkEntry *vpk_find(const char *norm_rel) {
 }
 
 static void vpk_load_one(const char *dir_vpk_path) {
-    FILE *f = fopen(dir_vpk_path, "rb");
+    FILE *f = load_fopen(dir_vpk_path, "rb");
     if (!f) return;
-    fseek(f, 0, SEEK_END);
+    load_fseek(f, 0, SEEK_END);
     long fsz = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    load_fseek(f, 0, SEEK_SET);
     if (fsz < 12 || fsz > 32 * 1024 * 1024) { fclose(f); return; }
     uint8_t *buf = (uint8_t *)malloc((size_t)fsz);
-    if (!buf || fread(buf, 1, (size_t)fsz, f) != (size_t)fsz) { free(buf); fclose(f); return; }
+    if (!buf || load_fread(buf, 1, (size_t)fsz, f, DM_LOAD_VPK_READ) != (size_t)fsz) { free(buf); fclose(f); return; }
     fclose(f);
 
     uint32_t sig = rd_u32_le(buf + 0);
@@ -390,7 +405,12 @@ static inline void s_thiscall_ret(RecompCpu *cpu, int nargs, uint32_t ret) {
 }
 
 /* Open a file (loose first, then VPK) */
+static uint32_t steam_open_inner(RecompCpu *,uint32_t,uint32_t,uint32_t,uint32_t);
 static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode, uint32_t p_size, uint32_t p_err) {
+    DmLoadSpan t=dm_load_begin();uint32_t r=steam_open_inner(cpu,p_name,p_mode,p_size,p_err);
+    dm_load_end(DM_LOAD_STEAM_OPEN,t,0);return r;
+}
+static uint32_t steam_open_inner(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode, uint32_t p_size, uint32_t p_err) {
     steam_pump_wayland_keepalive();
     const char *raw_name = p_name ? (const char *)(cpu->mem + p_name) : "";
     const char *mode = p_mode ? (const char *)(cpu->mem + p_mode) : "rb";
@@ -435,11 +455,11 @@ static uint32_t steam_open_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_mode
     char host_path[1024];
     if (recomp_resolve_game_path(raw_name, host_path, sizeof(host_path), for_write) == 0) {
         const char *cmode = for_write ? (strchr(mode, 'a') ? "ab" : "wb") : "rb";
-        FILE *fp = fopen(host_path, cmode);
+        FILE *fp = load_fopen(host_path, cmode);
         if (fp) {
-            fseek(fp, 0, SEEK_END);
+            load_fseek(fp, 0, SEEK_END);
             long sz = ftell(fp);
-            fseek(fp, 0, SEEK_SET);
+            load_fseek(fp, 0, SEEK_SET);
             SteamFileSlot *sf = &g_sfiles[slot_idx];
             memset(sf, 0, sizeof(*sf));
             sf->active = 1;
@@ -501,7 +521,7 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
         int close_after = 0;
         if (ve->arch_idx == 0x7FFFu) {
             if (!arch->dir_fp) {
-                arch->dir_fp = fopen(arch->dir_path, "rb");
+                arch->dir_fp = load_fopen(arch->dir_path, "rb");
                 if (arch->dir_fp) setvbuf(arch->dir_fp, NULL, _IOFBF, 65536);
                 arch->dir_pos = ~0ull;
             }
@@ -512,7 +532,7 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
             if (!arch->sub_fp[ve->arch_idx]) {
                 char apath[640];
                 snprintf(apath, sizeof(apath), "%s_%03u.vpk", arch->base_prefix, (unsigned)ve->arch_idx);
-                arch->sub_fp[ve->arch_idx] = fopen(apath, "rb");
+                arch->sub_fp[ve->arch_idx] = load_fopen(apath, "rb");
                 if (arch->sub_fp[ve->arch_idx]) setvbuf(arch->sub_fp[ve->arch_idx], NULL, _IOFBF, 65536);
                 arch->sub_pos[ve->arch_idx] = ~0ull;
             }
@@ -521,17 +541,17 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
         } else {
             char apath[640];
             snprintf(apath, sizeof(apath), "%s_%03u.vpk", arch->base_prefix, (unsigned)ve->arch_idx);
-            f = fopen(apath, "rb");
+            f = load_fopen(apath, "rb");
             close_after = 1;
         }
         if (f) {
             int seek_ok = 1;
             if (!cur_pos || *cur_pos != file_off) {
-                seek_ok = (fseek(f, (long)file_off, SEEK_SET) == 0);
+                seek_ok = (load_fseek(f, (long)file_off, SEEK_SET) == 0);
                 if (cur_pos) *cur_pos = seek_ok ? file_off : ~0ull;
             }
             if (seek_ok) {
-                size_t got = fread(dst, 1, want, f);
+                size_t got = load_fread(dst, 1, want, f, DM_LOAD_VPK_READ);
                 if (cur_pos) *cur_pos = file_off + (uint64_t)got;
                 sf->pos += (uint32_t)got;
                 total += (uint32_t)got;
@@ -543,7 +563,7 @@ static uint32_t steam_read_vpk(SteamFileSlot *sf, uint8_t *dst, uint32_t want) {
 }
 
 uint32_t recomp_dm_get_steam_interface(RecompCpu *cpu) {
-    pthread_mutex_lock(&g_steam_mtx);
+    profile_steam_lock();
     vpk_ensure_loaded();
     if (!g_steam_obj_va) {
         g_steam_vtable_va = recomp_heap_alloc(cpu, DM_STEAM_VTABLE_SLOTS * 4u, 1);
@@ -612,7 +632,7 @@ static uint32_t steam_stat_impl(RecompCpu *cpu, uint32_t p_name, uint32_t p_info
 }
 
 void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
-    pthread_mutex_lock(&g_steam_mtx);
+    profile_steam_lock();
 
     switch (slot) {
     case 8: /* MountAppFilesystem(TSteamError*) */
@@ -675,7 +695,7 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
             if (sf->is_vpk) {
                 got_bytes = steam_read_vpk(sf, cpu->mem + p_buf, want);
             } else if (sf->fp) {
-                got_bytes = (uint32_t)fread(cpu->mem + p_buf, 1, want, sf->fp);
+                got_bytes = (uint32_t)load_fread(cpu->mem + p_buf, 1, want, sf->fp, DM_LOAD_STEAM_READ);
                 sf->pos += got_bytes;
             }
             got_items = got_bytes / usize;
@@ -713,7 +733,7 @@ void recomp_dm_vtable_dispatch(RecompCpu *cpu, uint32_t slot) {
             if (np < 0) np = 0;
             if ((uint64_t)np > sf->size) np = sf->size;
             sf->pos = (uint32_t)np;
-            if (!sf->is_vpk && sf->fp) fseek(sf->fp, (long)sf->pos, SEEK_SET);
+            if (!sf->is_vpk && sf->fp) load_fseek(sf->fp, (long)sf->pos, SEEK_SET);
             rc = 0u;
             write_steam_error(cpu, p_err, 0);
         } else {
@@ -934,7 +954,7 @@ int recomp_dm_steam_c_export(RecompCpu *cpu, const char *name) {
     else if (strcmp(name, "SteamIsFileImmediatelyAvailable") == 0) slot = 38;
     else if (strcmp(name, "SteamOpenFile") == 0) {
         /* cdecl SteamOpenFile(name, mode, pErr) -> 3 args */
-        pthread_mutex_lock(&g_steam_mtx);
+        profile_steam_lock();
         uint32_t h = steam_open_impl(cpu, s_arg32(cpu, 0), s_arg32(cpu, 1), 0u, s_arg32(cpu, 2));
         pthread_mutex_unlock(&g_steam_mtx);
         cpu->eax = h;

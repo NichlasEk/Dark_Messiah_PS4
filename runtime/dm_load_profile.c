@@ -1,0 +1,116 @@
+/* Diagnostic counters: cumulative thread sums, NOT mutually exclusive wall time.
+ * DLL spans contain file work; process CPU includes rendering/audio/driver work.
+ * read wall minus thread CPU includes scheduling, not just storage latency. */
+#include "dm_load_profile.h"
+#include <pthread.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#ifdef __PS4__
+#include <orbis/libkernel.h>
+#endif
+static int enabled, stopping, started;
+static pthread_t reporter;
+static uint64_t epoch, frames, after_map;
+static struct { uint64_t calls, wall, cpu, bytes, cpu_missing, max_wall; } totals[DM_LOAD_KINDS];
+static const char *names[]={"path","open","read-lock","read","seek","memory-copy","dll","steam-lock","vpk-read","loose-read","steam-open"};
+static pthread_mutex_t output_lock=PTHREAD_MUTEX_INITIALIZER;
+static uint64_t wall_us(void) {
+#ifdef __PS4__
+    return sceKernelGetProcessTime(); /* monotonic elapsed time, NOT CPU time */
+#else
+    struct timespec t; if(clock_gettime(CLOCK_MONOTONIC,&t))return 0;
+    return (uint64_t)t.tv_sec*1000000+t.tv_nsec/1000;
+#endif
+}
+static uint64_t cpu_us(void) {
+    struct timespec t;
+#ifdef __PS4__
+    static __thread clockid_t id;
+    static __thread int ready;
+    if(!ready)ready=scePthreadGetcpuclockid(scePthreadSelf(),&id)?-1:1;
+    if(ready<0 || clock_gettime(id,&t))return 0;
+#else
+    if(clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t))return 0;
+#endif
+    return (uint64_t)t.tv_sec*1000000+t.tv_nsec/1000+1;
+}
+DmLoadSpan dm_load_begin(void) {
+    if(!enabled)return (DmLoadSpan){0,0};
+    int saved=errno; DmLoadSpan s={wall_us(),cpu_us()}; errno=saved; return s;
+}
+void dm_load_end(int k,DmLoadSpan s,uint64_t bytes) {
+    if(!s.wall || k<0 || k>=DM_LOAD_KINDS)return;
+    int saved=errno;
+    uint64_t wall=wall_us()-s.wall, cpu=cpu_us();
+    __atomic_fetch_add(&totals[k].wall,wall,__ATOMIC_RELAXED);
+    __atomic_fetch_add(&totals[k].bytes,bytes,__ATOMIC_RELAXED);
+    __atomic_fetch_add(&totals[k].calls,1,__ATOMIC_RELAXED);
+    if(s.cpu && cpu>=s.cpu)__atomic_fetch_add(&totals[k].cpu,cpu-s.cpu,__ATOMIC_RELAXED);
+    else __atomic_fetch_add(&totals[k].cpu_missing,1,__ATOMIC_RELAXED);
+    uint64_t old=__atomic_load_n(&totals[k].max_wall,__ATOMIC_RELAXED);
+    while(wall>old && !__atomic_compare_exchange_n(&totals[k].max_wall,&old,wall,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
+    errno=saved;
+}
+static void snapshot(const char *event) {
+    pthread_mutex_lock(&output_lock);
+    struct rusage u; int valid=getrusage(RUSAGE_SELF,&u)==0;
+    uint64_t cpu=valid?((uint64_t)u.ru_utime.tv_sec+u.ru_stime.tv_sec)*1000000+
+                      u.ru_utime.tv_usec+u.ru_stime.tv_usec:0;
+    fprintf(stderr,"[load-sample] event=%s wall_us=%llu process_cpu_us=%llu cpu_valid=%d frames=%llu\n",
+        event,(unsigned long long)(wall_us()-epoch),(unsigned long long)cpu,valid,
+        (unsigned long long)__atomic_load_n(&frames,__ATOMIC_RELAXED));
+    for(int k=0;k<DM_LOAD_KINDS;k++) {
+#define GET(f) (unsigned long long)__atomic_load_n(&totals[k].f,__ATOMIC_RELAXED)
+        fprintf(stderr,"[load-total] kind=%s calls=%llu wall_us=%llu cpu_us=%llu bytes=%llu cpu_missing=%llu max_us=%llu\n",
+            names[k],GET(calls),GET(wall),GET(cpu),GET(bytes),GET(cpu_missing),GET(max_wall));
+#undef GET
+    }
+    pthread_mutex_unlock(&output_lock);
+}
+void dm_load_mark(const char *event) { if(enabled)snapshot(event); }
+void dm_load_debug(const char *s) {
+    if(!enabled || !s)return;
+    if(!strncmp(s,"Spawn Server ",13)){__atomic_store_n(&after_map,1,__ATOMIC_RELAXED);snapshot("map-start");}
+    else if(!strncmp(s,"Begin loading faces",19))snapshot("materials-begin");
+    else if(!strncmp(s,"End loading faces",17))snapshot("materials-end");
+    else if(!strncmp(s,"Game started",12))snapshot("engine-game-started");
+    else if(!strncmp(s,"Initializing renderer",21))snapshot("renderer-init");
+    else if(!strncmp(s,"Redownloading all lightmaps",26))snapshot("lightmaps");
+}
+void dm_load_present(void) {
+    if(!enabled)return;
+    uint64_t n=__atomic_add_fetch(&frames,1,__ATOMIC_RELAXED);
+    if(n==1)snapshot("first-present");
+    if(__atomic_exchange_n(&after_map,0,__ATOMIC_RELAXED))snapshot("first-present-after-map-marker");
+}
+static void *report(void *unused) {
+    (void)unused;
+    while(!__atomic_load_n(&stopping,__ATOMIC_RELAXED)) {
+        for(int i=0;i<20 && !__atomic_load_n(&stopping,__ATOMIC_RELAXED);i++)usleep(100000);
+        if(!__atomic_load_n(&stopping,__ATOMIC_RELAXED))snapshot("tick");
+    }
+    return NULL;
+}
+void dm_load_init(void) {
+    const char *e=getenv("DM_LOAD_PROFILE");
+#ifdef DM_LOAD_PROFILE_DEFAULT
+    enabled=!e || strcmp(e,"0");
+#else
+    enabled=e && strcmp(e,"0");
+#endif
+    if(!enabled)return;
+    epoch=wall_us();snapshot("boot");
+    started=pthread_create(&reporter,NULL,report,NULL)==0;
+    if(!started)fprintf(stderr,"[load-profile] reporter unavailable; event snapshots only\n");
+}
+void dm_load_stop(void) {
+    if(!enabled)return;
+    __atomic_store_n(&stopping,1,__ATOMIC_RELAXED);
+    if(started)pthread_join(reporter,NULL);
+    snapshot("exit");
+}

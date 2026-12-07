@@ -30,6 +30,7 @@ endif()
 
 set(RECOMP_RUNTIME_SOURCES
     runtime/main.c
+    runtime/dm_load_profile.c
     runtime/recomp_runtime.c
     runtime/recomp_win32.c
     runtime/recomp_win32_sc.c
@@ -133,4 +134,9 @@ else()
 
     target_include_directories(dark_messiah_recomp PRIVATE ${SDL2_INCLUDE_DIRS} ${VULKAN_INCLUDE_DIRS} ${FFMPEG_INCLUDE_DIRS})
     target_link_libraries(dark_messiah_recomp PRIVATE dm_lifted ${SDL2_LIBRARIES} ${VULKAN_LIBRARIES} ${FFMPEG_LIBRARIES} m pthread dl)
+endif()
+
+option(DM_LOAD_PROFILE_DEFAULT "Enable loading diagnostics by default in this build" OFF)
+if(DM_LOAD_PROFILE_DEFAULT)
+    target_compile_definitions(dark_messiah_recomp PRIVATE DM_LOAD_PROFILE_DEFAULT=1)
 endif()

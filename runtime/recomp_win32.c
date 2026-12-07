@@ -1,5 +1,6 @@
 #include "recomp_import_handlers.h"
 #include "recomp_cpu.h"
+#include "dm_load_profile.h"
 #include "recomp_hal.h"
 
 #include <ctype.h>
@@ -30,6 +31,11 @@ extern uint32_t recomp_audiere_open_device(RecompCpu *cpu, uint32_t name, uint32
 extern uint32_t recomp_audiere_open_sample_source(RecompCpu *cpu, uint32_t filename, uint32_t fmt);
 extern uint32_t recomp_audiere_open_sound(RecompCpu *cpu, uint32_t dev, uint32_t src, uint32_t streaming);
 
+static int profiled_seek(FILE *f, off_t off, int whence) {
+    DmLoadSpan t=dm_load_begin(); int r=fseeko(f,off,whence);
+    dm_load_end(DM_LOAD_SEEK,t,0); return r;
+}
+
 static inline uint32_t arg32(const RecompCpu *cpu, int idx) {
     return mem_r32(cpu, cpu->esp + 4u + (uint32_t)idx * 4u);
 }
@@ -58,7 +64,13 @@ const char *recomp_get_game_root(void) {
 /* --------------------------------------------------------------------------
  * Case-insensitive path resolution inside g_game_root
  * -------------------------------------------------------------------------- */
+static int resolve_game_path_inner(const char *win_path, char *out, size_t out_sz, int for_write);
 int recomp_resolve_game_path(const char *win_path, char *out, size_t out_sz, int for_write) {
+    DmLoadSpan t=dm_load_begin();
+    int r=resolve_game_path_inner(win_path,out,out_sz,for_write);
+    dm_load_end(DM_LOAD_PATH,t,0); return r;
+}
+static int resolve_game_path_inner(const char *win_path, char *out, size_t out_sz, int for_write) {
     char rel[512];
     const char *p = win_path;
     /* Strip drive prefix like C:\StarCraft II\ or .\ */
@@ -1033,12 +1045,14 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
             if (disp == 2 || disp == 1) mode = "w+b";
             else mode = "r+b";
         }
+        DmLoadSpan open_timer=dm_load_begin();
         FILE *fp = fopen(path, mode);
         if (!fp && want_write && disp == 4) fp = fopen(path, "w+b");
         if (!fp && want_write && disp == 3) {
             recomp_resolve_game_path(wname, path, sizeof(path), 0);
             fp = fopen(path, "rb");
         }
+        dm_load_end(DM_LOAD_OPEN,open_timer,0);
 #ifdef __PS4__
         const char *basename = strrchr(path, '/');
         if (basename && (!strcasecmp(basename, "/Variables.txt") ||
@@ -1088,10 +1102,15 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "ReadFile") == 0) {
         uint32_t h = arg32(cpu, 0), buf = arg32(cpu, 1), nbytes = arg32(cpu, 2), pout = arg32(cpu, 3), povl = arg32(cpu, 4);
         size_t got = 0;
+        DmLoadSpan lock_timer=dm_load_begin();
         pthread_mutex_lock(&g_files_mtx);
+        dm_load_end(DM_LOAD_LOCK,lock_timer,0);
         OpenFile *of = get_open_file(h);
         if (!of || (!of->mem && !of->fp)) { pthread_mutex_unlock(&g_files_mtx); stdcall_ret(cpu, 5, 0); return; }
+        DmLoadSpan io_timer={0,0};
+        int io_kind=of->mem?DM_LOAD_COPY:DM_LOAD_READ;
         if (of->mem) {
+            io_timer=dm_load_begin();
             if (povl) {
                 uint32_t off = mem_r32(cpu, povl + 8u);
                 of->pos = (off < of->size) ? off : of->size;
@@ -1106,12 +1125,14 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
             if (povl) {
                 uint64_t lo = (uint64_t)mem_r32(cpu, povl + 8u);
                 uint64_t hi = (uint64_t)mem_r32(cpu, povl + 12u);
-                fseeko(of->fp, (off_t)((hi << 32) | lo), SEEK_SET);
+                profiled_seek(of->fp, (off_t)((hi << 32) | lo), SEEK_SET);
             }
             if ((uint64_t)buf + nbytes <= cpu->mem_size) {
+                io_timer=dm_load_begin();
                 got = fread(cpu->mem + buf, 1, nbytes, of->fp);
             }
         }
+        dm_load_end(io_kind,io_timer,got);
         pthread_mutex_unlock(&g_files_mtx);
         if (pout) mem_w32(cpu, pout, (uint32_t)got);
         if (povl) {
@@ -1166,7 +1187,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         }
         int whence = (method == 1) ? SEEK_CUR : (method == 2 ? SEEK_END : SEEK_SET);
         pthread_mutex_lock(&g_files_mtx);
-        fseeko(of->fp, (off_t)dist, whence);
+        profiled_seek(of->fp, (off_t)dist, whence);
         off_t pos = ftello(of->fp);
         pthread_mutex_unlock(&g_files_mtx);
         if (p_hi && p_hi + 4u <= cpu->mem_size) mem_w32(cpu, p_hi, (uint32_t)((uint64_t)pos >> 32));
@@ -1192,7 +1213,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         } else {
             int whence = (method == 1) ? SEEK_CUR : (method == 2 ? SEEK_END : SEEK_SET);
             pthread_mutex_lock(&g_files_mtx);
-            fseeko(of->fp, (off_t)dist, whence);
+            profiled_seek(of->fp, (off_t)dist, whence);
             pos = (int64_t)ftello(of->fp);
             pthread_mutex_unlock(&g_files_mtx);
         }
@@ -1210,9 +1231,9 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
         } else {
             pthread_mutex_lock(&g_files_mtx);
             off_t cur = ftello(of->fp);
-            fseeko(of->fp, 0, SEEK_END);
+            profiled_seek(of->fp, 0, SEEK_END);
             sz = (uint64_t)ftello(of->fp);
-            fseeko(of->fp, cur, SEEK_SET);
+            profiled_seek(of->fp, cur, SEEK_SET);
             pthread_mutex_unlock(&g_files_mtx);
         }
         if (p_sz && p_sz + 8u <= cpu->mem_size) mem_w64(cpu, p_sz, sz);
@@ -1550,7 +1571,8 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     }
     if (strcmp(name, "OutputDebugStringA") == 0) {
         uint32_t s = arg32(cpu, 0);
-        if (s) fprintf(stderr, "[OutputDebugStringA] %s", (const char *)(cpu->mem + s));
+        if (s) { dm_load_debug((const char *)(cpu->mem+s));
+            fprintf(stderr, "[OutputDebugStringA] %s", (const char *)(cpu->mem + s)); }
         stdcall_ret(cpu, 1, 0);
         return;
     }

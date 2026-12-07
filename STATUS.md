@@ -1,5 +1,11 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
+**2026-12-07 — Load Profile 1 diagnostic candidate:** measures the actual
+Steam/VPK and Win32 file paths, lock waits, CPU time and loading milestones.
+Native integration and package validation pass; PS4 measurement is pending.
+Package: `/data/pkg/DarkMessiah-Load-Profile1-20261207.pkg` on `.242`.
+Instructions and counter limits: [docs/LOAD_PROFILING.md](docs/LOAD_PROFILING.md).
+
 **2026-12-07 — Render Test 2 starts on physical PS4:** user reports that it
 starts and looks fairly good; detailed visual and performance checks remain.
 Previous delivery evidence: all four

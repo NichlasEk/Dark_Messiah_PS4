@@ -1,5 +1,6 @@
 #include "recomp_import_handlers.h"
 #include "recomp_cpu.h"
+#include "dm_load_profile.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -202,7 +203,13 @@ int recomp_load_pe_ex(RecompCpu *cpu, const char *exe_path, uint32_t override_ba
     return recomp_load_pe_named(cpu, exe_path, NULL, override_base, out_entry);
 }
 
+static int load_pe_inner(RecompCpu *,const char *,const char *,uint32_t,uint32_t *);
 int recomp_load_pe_named(RecompCpu *cpu, const char *exe_path, const char *mod_name, uint32_t override_base, uint32_t *out_entry) {
+    DmLoadSpan t=dm_load_begin();
+    int r=load_pe_inner(cpu,exe_path,mod_name,override_base,out_entry);
+    dm_load_end(DM_LOAD_DLL,t,0); return r;
+}
+static int load_pe_inner(RecompCpu *cpu, const char *exe_path, const char *mod_name, uint32_t override_base, uint32_t *out_entry) {
     FILE *f = fopen(exe_path, "rb");
     if (!f) {
         fprintf(stderr, "[recomp] Failed to open %s\n", exe_path);

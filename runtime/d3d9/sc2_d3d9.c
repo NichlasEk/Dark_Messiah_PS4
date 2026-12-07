@@ -15,6 +15,7 @@
  * silence.
  */
 #define _GNU_SOURCE
+#include "dm_load_profile.h"
 #include "sc2_d3d9.h"
 #include "sc2_d3d9v.h"
 #include "sc2_d3d9_inst.h"            /* V2.2 : plan d'instanciation (SetStreamSourceFreq → Vulkan), pur */
@@ -523,6 +524,7 @@ static uint32_t m_Present(CPU *c, uint32_t s, const uint32_t *a)
         sc2_trace("[D3D9] Present : FRAME n°%u présentée (%s, appelant 0x%08X)", n,
                 d3dv_actif() ? "back buffer Vulkan" : "device factice", rd32(c->esp));
     present_vk(n);
+    dm_load_present();
     zombies_traiter(n);                              /* V5.1 : après la soumission de la frame */
     ui2d_fenetre(n);
     /* SC2_FRAMES_MAX=N : arrêt volontaire et propre après N frames (run de référence). */

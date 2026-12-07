@@ -1,4 +1,5 @@
 #include "recomp_cpu.h"
+#include "dm_load_profile.h"
 #include "recomp_hal.h"
 #include "dm_dll_map.h"
 
@@ -113,6 +114,7 @@ int main(int argc, char **argv) {
 #else
     const char *root_dir = "data/Dark Messiah Might and Magic Single Player";
 #endif
+    dm_load_init();
     const char *screenshot = NULL;
 #ifdef __PS4__
     const char *game_args = "-game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_rootlod 1 +cl_ragdoll_collide 0 +dsp_slow_cpu 1 +dsp_enhance_stereo 0 +snd_pitchquality 0";
@@ -257,6 +259,7 @@ int main(int argc, char **argv) {
 #ifdef __PS4__
     ps4_trace("[dm-ps4] all DLLs loaded, rebinding imports...");
 #endif
+    dm_load_mark("dlls-loaded");
     recomp_rebind_all_imports(&cpu);
 
     /* Pre-bind unicode.dll's unicows.lib manual-PE-lookup thunks to our USER32 W-trampolines */
@@ -301,6 +304,8 @@ int main(int argc, char **argv) {
         }
     }
 
+    dm_load_mark("dlls-attached");
+
     /* 4. Invoke bin/launcher.dll!LauncherMain(hInstance, hPrevInstance, lpCmdLine, nCmdShow) */
 #ifdef __PS4__
     ps4_trace("[dm-ps4] entering LauncherMain...");
@@ -326,7 +331,9 @@ int main(int argc, char **argv) {
     push32(&cpu, 0u);           /* hPrevInstance */
     push32(&cpu, launcher_base);/* hInstance */
     push32(&cpu, RECOMP_RETURN_SENTINEL);
+    dm_load_mark("launcher-enter");
     recomp_call(&cpu, launcher_main);
+    dm_load_stop();
 
     fprintf(stderr, "[dm] LauncherMain returned eax=0x%08x halted=%d exit=%u calls=%llu\n",
             cpu.eax, cpu.halted, cpu.exit_code, (unsigned long long)cpu.call_count);
