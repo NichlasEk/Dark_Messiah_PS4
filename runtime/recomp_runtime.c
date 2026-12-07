@@ -591,6 +591,15 @@ void recomp_call(RecompCpu *cpu, uint32_t addr) {
     }
 
 unresolved:
+#ifdef __PS4__
+    {
+        extern void ps4_trace(const char *msg);
+        char um[256];
+        snprintf(um, sizeof(um), "[recomp] UNRESOLVED CALL TARGET 0x%08x (esp=0x%08x, ret=0x%08x, eax=0x%08x, ecx=0x%08x, edx=0x%08x)",
+                 addr, cpu->esp, mem_r32(cpu, cpu->esp), cpu->eax, cpu->ecx, cpu->edx);
+        ps4_trace(um);
+    }
+#endif
     fprintf(stderr, "[recomp] UNRESOLVED CALL TARGET 0x%08x (esp=0x%08x, ret=0x%08x, eax=0x%08x, ecx=0x%08x, edx=0x%08x, calls=%llu)\n",
             addr, cpu->esp, mem_r32(cpu, cpu->esp), cpu->eax, cpu->ecx, cpu->edx, (unsigned long long)cpu->call_count);
     fprintf(stderr, "[recomp] Stack: +4=0x%08x +8=0x%08x +12=0x%08x +16=0x%08x +20=0x%08x +24=0x%08x\n",
@@ -607,6 +616,14 @@ unresolved:
 }
 
 void recomp_unimplemented(RecompCpu *cpu, uint32_t pc, const char *detail) {
+#ifdef __PS4__
+    {
+        extern void ps4_trace(const char *msg);
+        char um[256];
+        snprintf(um, sizeof(um), "[recomp] UNIMPLEMENTED INSTRUCTION @ 0x%08x: %s", pc, detail ? detail : "?");
+        ps4_trace(um);
+    }
+#endif
     fprintf(stderr, "[recomp] UNIMPLEMENTED INSTRUCTION @ 0x%08x: %s\n", pc, detail);
     recomp_dump_call_ring();
     cpu->halted = 1;

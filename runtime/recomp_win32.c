@@ -469,7 +469,11 @@ static void ensure_process_strings(RecompCpu *cpu) {
 #ifdef __PS4__
         const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_rootlod 1 +cl_ragdoll_collide 0 +dsp_slow_cpu 1 +dsp_enhance_stereo 0 +snd_pitchquality 0";
 #else
-        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720";
+        const char *env_cmd = getenv("DM_CMD");
+        const char *cmd = env_cmd ? env_cmd
+            : (getenv("DM_NOVID")
+                ? "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 -novid"
+                : "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720");
 #endif
         g_cmdline_va = recomp_heap_alloc(cpu, (uint32_t)strlen(cmd) + 1u, 1);
         memcpy(cpu->mem + g_cmdline_va, cmd, strlen(cmd) + 1u);
