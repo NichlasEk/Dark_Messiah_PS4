@@ -218,6 +218,12 @@ class Traducteur:
                 self.ecrire(i.dst, S[0]); continue
             elif n in ('texld', 'texldl', 'texldd'):
                 self.texld(i, S); continue
+            elif n == 'texcoord':
+                # ps_1_1..1_3: UVW becomes clamped RGB, alpha is always one.
+                # https://learn.microsoft.com/windows/win32/direct3dhlsl/texcoord---ps
+                if not self.ps or self.ver not in ((1, 1), (1, 2), (1, 3)) or i.dst.type != sm.ADDR:
+                    raise NonGere('texcoord outside ps_1_1..1_3 texture register')
+                e = f'vec4(clamp(it{i.dst.num}.xyz, vec3(0.0), vec3(1.0)), 1.0)'
             elif n == 'texkill':
                 self.ligne(f'if (any(lessThan(({S[0]}).xyz, vec3(0.0)))) discard;'); continue
             elif n == 'if':

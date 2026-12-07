@@ -112,3 +112,19 @@ read back over FTP. Matching SHA-256:
   game section and about 3–4 ms in the Vulkan section. These are CPU-side
   section timings, not GPU timestamps; profile guest work before assuming the
   shaders are the performance bottleneck.
+
+# Follow-up 1 — missing shaders
+
+Added documented ps_1_1..1_3 `texcoord` semantics (clamp UVW to RGB and force
+alpha to one), with synthetic game-data-free compiler/spirv-val regression
+checks and an unsupported-version rejection check. Both missing runtime
+shaders now compile and validate. Stage1 packs cover 1774/1774 local dumped
+shaders; all 1772 previous SPIR-V entries and metadata are byte-identical.
+GCN compilation: 1772 unique shaders, zero failures (deduplication is expected).
+Artifacts: `build-ps4/followups/stage1/`; rollback packs in `followups/rollback/`.
+No claim of a physical particle-effect visual test yet.
+
+Correction to the earlier query summary: `v_CreateQuery` explicitly rejects
+occlusion type 9 with D3DERR_NOTAVAILABLE, so its zero-filled `q_GetData` is
+not currently reached for occlusion. The HDR investigation must test actual
+query support, not assume a zero-count response was observed.
