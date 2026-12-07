@@ -616,6 +616,31 @@ unresolved:
 }
 
 void recomp_unimplemented(RecompCpu *cpu, uint32_t pc, const char *detail) {
+    if (pc == 0x2021a273u && detail && strcmp(detail, "int3") == 0) {
+        /* Expected C++ throw in engine.dll Steam CArgs::GetArg (fn_2021a160), caught by fn_2021a280's
+         * catch(...) returning empty std::string: initialize sret to "" and unwind cleanly. */
+        uint32_t sret = mem_r32(cpu, cpu->esp + 0x0000006cu);
+        mem_w32(cpu, sret + 0x18u, 0xfu);
+        mem_w32(cpu, sret + 0x14u, 0u);
+        mem_w8(cpu,  sret + 0x04u, 0u);
+        uint32_t saved_fs0 = mem_r32(cpu, cpu->esp + 0x0000005cu);
+        cpu->ebp = pop32(cpu);
+        cpu->edi = pop32(cpu);
+        cpu->eax = sret;
+        cpu->esi = pop32(cpu);
+        cpu->ebx = pop32(cpu);
+        cpu->fs0 = saved_fs0;
+        cpu->esp += 0x58u + 12u;
+        return;
+    }
+    if (pc == 0x201f498au && detail && strcmp(detail, "int3") == 0) {
+        /* Expected C++ throw in offline Steam GeneralDirectoryServers (fn_201f4860):
+         * unwind cleanly matching L_201f48ec, returning empty server list 0x20731118. */
+        cpu->fs0 = mem_r32(cpu, cpu->esp + 0x000000a4u);
+        cpu->eax = 0x20731118u;
+        cpu->esp += 0xb0u + 4u;
+        return;
+    }
 #ifdef __PS4__
     {
         extern void ps4_trace(const char *msg);

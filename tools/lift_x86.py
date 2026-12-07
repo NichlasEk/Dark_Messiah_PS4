@@ -845,10 +845,26 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
 
     # ---- Bit ops ----
     if mnem in ("bt", "bts", "btr", "btc"):
+        op_s = {"bts": "|", "btr": "& ~", "btc": "^"}.get(mnem)
+        if ops[0].type == cx86.X86_OP_MEM and ops[1].type == cx86.X86_OP_REG:
+            sz = ops[0].size if ops[0].size in (2, 4) else 4
+            ea = mem_addr_expr(ops[0])
+            if sz == 2:
+                bi = f"(int32_t)(int16_t)({read_op(ops[1], 2)})"
+                addr_e = f"(uint32_t)({ea} + (uint32_t)((_bi >> 4) * 2))"
+                b_e = "((uint32_t)_bi & 15u)"
+                rd_e = "mem_r16(cpu, _a)"
+                wr_e = f"mem_w16(cpu, _a, (uint16_t)(_v {op_s}(1u << _b)));" if op_s else ""
+            else:
+                bi = f"(int32_t)({read_op(ops[1], 4)})"
+                addr_e = f"(uint32_t)({ea} + (uint32_t)((_bi >> 5) * 4))"
+                b_e = "((uint32_t)_bi & 31u)"
+                rd_e = "mem_r32(cpu, _a)"
+                wr_e = f"mem_w32(cpu, _a, (uint32_t)(_v {op_s}(1u << _b)));" if op_s else ""
+            return f"{{ int32_t _bi = {bi}; uint32_t _a = {addr_e}; uint32_t _b = {b_e}; uint32_t _v = {rd_e}; cpu->eflags = (cpu->eflags & ~EFLAGS_CF) | (((_v >> _b) & 1u) ? EFLAGS_CF : 0u); {wr_e} }}"
         bit = f"({read_op(ops[1], 4)} & 31u)"
         if mnem == "bt":
             return f"{{ uint32_t _v = {read_op(ops[0], 4)}; cpu->eflags = (cpu->eflags & ~EFLAGS_CF) | (((_v >> {bit}) & 1u) ? EFLAGS_CF : 0u); }}"
-        op_s = {"bts": "|", "btr": "& ~", "btc": "^"}[mnem]
         return f"{{ uint32_t _b = {bit}; uint32_t _v = {read_op(ops[0], 4)}; cpu->eflags = (cpu->eflags & ~EFLAGS_CF) | (((_v >> _b) & 1u) ? EFLAGS_CF : 0u); {write_op(ops[0], f'(_v {op_s}(1u << _b))', 4)} }}"
     if mnem == "bsf":
         return f"{{ uint32_t _v = {read_op(ops[1], 4)}; if (_v == 0) cpu->eflags |= EFLAGS_ZF; else {{ cpu->eflags &= ~EFLAGS_ZF; {write_op(ops[0], '(uint32_t)__builtin_ctz(_v)', 4)} }} }}"

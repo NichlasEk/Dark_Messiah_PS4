@@ -1533,6 +1533,21 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "GetLastError") == 0) { stdcall_ret(cpu, 0, g_last_error); return; }
     if (strcmp(name, "SetLastError") == 0) { g_last_error = arg32(cpu, 0); stdcall_ret(cpu, 1, 0); return; }
     if (strcmp(name, "SetUnhandledExceptionFilter") == 0) { stdcall_ret(cpu, 1, 0); return; }
+    if (strcmp(name, "RaiseException") == 0) {
+        /* When _CxxThrowException (fn_202b21a4) throws in offline Steam GeneralDirectoryServers
+         * (0x201fe642), ensure ecx == edx on fall-through so std::random_shuffle is skipped and
+         * fn_201fe530 cleanly returns an empty server vector. */
+        uint32_t ret0 = mem_r32(cpu, cpu->esp);
+        if (ret0 == 0x202b21d8u && cpu->ebp > 0x1000u && cpu->ebp < cpu->mem_size - 8u) {
+            uint32_t throw_site = mem_r32(cpu, cpu->ebp + 4u);
+            if (throw_site == 0x201fe642u) {
+                cpu->ecx = 0u;
+                cpu->edx = 0u;
+            }
+        }
+        stdcall_ret(cpu, 4, 0);
+        return;
+    }
     if (strcmp(name, "OutputDebugStringA") == 0) {
         uint32_t s = arg32(cpu, 0);
         if (s) fprintf(stderr, "[OutputDebugStringA] %s", (const char *)(cpu->mem + s));
