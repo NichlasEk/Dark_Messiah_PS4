@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
 #endif
     const char *screenshot = NULL;
 #ifdef __PS4__
-    const char *game_args = "-game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0";
+    const char *game_args = "-game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_flex 0 +r_rootlod 1 +cl_ragdoll_collide 0";
 #else
     const char *game_args = "-game mm -sw -w 1280 -h 720";
 #endif

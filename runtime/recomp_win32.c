@@ -467,7 +467,7 @@ static int pop_win32_msg(WinMsg *out, int remove) {
 static void ensure_process_strings(RecompCpu *cpu) {
     if (g_cmdline_va == 0) {
 #ifdef __PS4__
-        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0";
+        const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720 +mat_disable_bloom 1 +mat_colorcorrection 0 +r_shadowrendertotexture 0 +r_waterforceexpensive 0 +r_waterforcereflectentities 0 +r_drawdetailprops 0 +r_flex 0 +r_rootlod 1 +cl_ragdoll_collide 0";
 #else
         const char *cmd = "\"C:\\DarkMessiah\\mm.exe\" -game mm -sw -w 1280 -h 720";
 #endif

@@ -544,8 +544,8 @@ static void recomp_wayland_keepalive(void) {
 
 void recomp_call(RecompCpu *cpu, uint32_t addr) {
     if (__builtin_expect(cpu->halted, 0)) return;
-    cpu->call_count++;
 #ifndef __PS4__
+    cpu->call_count++;
     if (__builtin_expect((cpu->call_count & 0xFFFFFu) == 0u, 0)) recomp_wayland_keepalive();
 #endif
 
