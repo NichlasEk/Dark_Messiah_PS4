@@ -287,15 +287,34 @@ const Siege = (() => {
   }
   bow(g){
    const m=this.model,c=clamp(m.charge/1.1,0,1),sway=this.reduced.matches?0:Math.sin(m.time*1.6)*3;
-   g.save();g.translate(690+sway,435+c*15);g.rotate(-.22);
-   g.strokeStyle='#241d18';g.lineWidth=19;g.beginPath();g.moveTo(-35,-167);g.bezierCurveTo(70,-130,70,76,-40,132);g.stroke();
-   g.strokeStyle='#b1935e';g.lineWidth=9;g.beginPath();g.moveTo(-35,-167);g.bezierCurveTo(70,-130,70,76,-40,132);g.stroke();
-   g.strokeStyle='#e1ca95';g.lineWidth=2;g.beginPath();g.moveTo(-35,-167);g.lineTo(-45-c*75,6);g.lineTo(-40,132);g.stroke();
-   // Gloved bow hand, forearm and nocked arrow occupy the lower edge.
-   g.fillStyle='#513e2c';g.beginPath();g.moveTo(18,18);g.lineTo(91,108);g.lineTo(135,180);g.lineTo(43,180);g.lineTo(-10,52);g.fill();
-   g.fillStyle='#b08b61';g.beginPath();g.ellipse(20,22,25,37,-.3,0,Math.PI*2);g.fill();g.strokeStyle='#503e2d';g.lineWidth=3;for(let i=0;i<4;i++){g.beginPath();g.moveTo(5,2+i*11);g.lineTo(36,7+i*10);g.stroke();}
-   const colors=['#e8d6a5','#9ce6ff','#ffae5d','#c8aeff'];g.strokeStyle=colors[m.mode];g.lineWidth=3;g.beginPath();g.moveTo(-125-c*55,30);g.lineTo(-100,-125);g.stroke();
-   g.fillStyle=colors[m.mode];g.beginPath();g.moveTo(-100,-141);g.lineTo(-107,-121);g.lineTo(-95,-121);g.fill();g.restore();
+   g.save();g.translate(650+sway,410+c*5);g.rotate(-.08);
+   const nx=85+c*85,ny=nx*.62,colors=['#e8d6a5','#9ce6ff','#ffae5d','#c8aeff'];
+   // The grip is the origin. Both limbs, the wrapped fingers and arrow rest
+   // share it; the nock stays on the string as the draw hand pulls back.
+   g.lineCap='round';
+   g.strokeStyle='#241d18';g.lineWidth=17;g.beginPath();g.moveTo(32+c*12,-185+c*12);
+   g.bezierCurveTo(-28,-148,-14,-65,0,0);g.bezierCurveTo(-14,65,-28,133,32+c*12,170-c*12);g.stroke();
+   g.strokeStyle='#aa8149';g.lineWidth=9;g.stroke();
+   g.strokeStyle='#d5b77b';g.lineWidth=2;g.stroke();
+   g.strokeStyle='#dbcfab';g.lineWidth=1.5;g.beginPath();g.moveTo(32+c*12,-185+c*12);g.lineTo(nx,ny);g.lineTo(32+c*12,170-c*12);g.stroke();
+   g.strokeStyle='#352920';g.lineWidth=16;g.beginPath();g.moveTo(0,-5);g.lineTo(0,39);g.stroke();
+   // Left forearm reaches the grip; cuff, palm and curled fingers overlap it.
+   g.fillStyle='#372f28';g.beginPath();g.moveTo(-108,170);g.lineTo(-60,67);g.lineTo(-19,15);g.lineTo(14,32);g.lineTo(-11,94);g.lineTo(-37,170);g.closePath();g.fill();
+   g.fillStyle='#67513a';g.beginPath();g.moveTo(-62,70);g.lineTo(-22,25);g.lineTo(14,43);g.lineTo(-12,96);g.closePath();g.fill();
+   g.strokeStyle='#b29562';g.lineWidth=3;g.beginPath();g.moveTo(-57,75);g.lineTo(-15,94);g.stroke();
+   g.fillStyle='#98734d';g.beginPath();g.ellipse(-12,25,17,25,-.35,0,Math.PI*2);g.fill();
+   for(let i=0;i<4;i++){g.strokeStyle='#493525';g.lineWidth=10;g.beginPath();g.moveTo(-5,9+i*9);g.quadraticCurveTo(12,5+i*9,10,13+i*9);g.stroke();g.strokeStyle='#b48b5e';g.lineWidth=6;g.stroke();}
+   g.strokeStyle='#c19a6c';g.lineWidth=9;g.beginPath();g.moveTo(-22,18);g.quadraticCurveTo(-21,-3,-5,1);g.lineTo(5,5);g.stroke();
+   // Arrow lies across the rest, pointing into the scene instead of upright.
+   g.strokeStyle='#3a2b1c';g.lineWidth=5;g.beginPath();g.moveTo(nx,ny);g.lineTo(-165,-102);g.stroke();
+   g.strokeStyle=colors[m.mode];g.lineWidth=2;g.stroke();
+   g.fillStyle=colors[m.mode];g.beginPath();g.moveTo(-182,-113);g.lineTo(-158,-107);g.lineTo(-168,-93);g.closePath();g.fill();
+   g.fillStyle='#cebc93';g.beginPath();g.moveTo(nx-13,ny-8);g.lineTo(nx-35,ny-32);g.lineTo(nx-41,ny-27);g.lineTo(nx-27,ny-17);g.closePath();g.fill();
+   // Right draw hand hooks the string immediately behind the nock.
+   g.fillStyle='#40352b';g.beginPath();g.moveTo(nx+14,ny+5);g.lineTo(nx+70,ny+65);g.lineTo(nx+21,ny+94);g.lineTo(nx-9,ny+26);g.closePath();g.fill();
+   g.fillStyle='#9e7851';g.beginPath();g.ellipse(nx+9,ny+15,18,23,-.6,0,Math.PI*2);g.fill();
+   g.strokeStyle='#c09a6b';g.lineWidth=8;g.beginPath();g.moveTo(nx+13,ny+8);g.quadraticCurveTo(nx-9,ny-12,nx-5,ny+3);g.stroke();
+   g.strokeStyle='#5e432d';g.lineWidth=2;g.beginPath();g.moveTo(nx+2,ny+17);g.lineTo(nx+18,ny+25);g.stroke();g.restore();
   }
  }
  return {Model,View,project,MAX_ENEMIES,MAX_PARTICLES};

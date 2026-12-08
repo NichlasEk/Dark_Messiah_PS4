@@ -964,3 +964,24 @@ An earlier run received SIGTERM; the successful pipeline retry used a bounded
 systemd service (6 GiB memory, 512 MiB swap). No OOM event was found.
 The uploaded installer was downloaded from GitHub and matched local SHA-256
 `b530ae544a2515e736ed65ceb8144532880ced2b482efeceae1e94479e877ee7`.
+
+## 2026-12-08 — Siege bow grip, installer 0.04
+
+Adjusted the Canvas bow presentation after user feedback: the left hand wraps
+around the central grip, the right hand pulls the string at the nock, and the
+arrow lies across the rest toward the scene. The nock follows draw strength.
+Real Firefox interaction and visual review passed; 24 fps, 5.10 ms render EMA,
+15 ms maximum in the bounded scene test. Gameplay/build logic is unchanged.
+
+## 2026-12-08 — Siege bow curvature, installer 0.05
+
+Second visual adjustment: both limb tips now face the string, the bow bends
+under draw, the resting draw is shorter, and the grip includes a smaller palm,
+curled fingers and opposing thumb. Reviewed the Firefox screenshot and passed
+the existing interaction test (24 fps, 5.44 ms render EMA, 9 ms maximum).
+
+User accepted the 0.05 bow appearance in the local Firefox preview and requested
+release. Installer 0.05 passed package validation and full physical-console FTP
+readback with SHA-256
+`fd74753b39ca491326ce5035fea7d8115bde0f18802e5288d8cf9e5e8339bce6`.
+This does not establish a full physical-console installation with 0.05.

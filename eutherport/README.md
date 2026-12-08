@@ -9,7 +9,7 @@ step is required for the verified file version.
 
 ## Playtest installation
 
-1. Install and start `DarkMessiah-EutherPort-Installer-0.03.pkg` on the PS4.
+1. Install and start `DarkMessiah-EutherPort-Installer-0.05.pkg` on the PS4.
 2. Open the address shown on the TV in a desktop browser on the same network.
    Use the displayed IP address if `eutherport.local` does not resolve.
 3. Select your `Dark Messiah Might and Magic Single Player` folder. Keep the
@@ -240,7 +240,7 @@ Completed build phases unlock frost, fire, arcane arrows and Tempest. Transfer t
 PS4 remains automatic. The final portal opens only after the server confirms the
 finished package: “Sent to PS4. The portal is open.”
 
-Rendering is capped at 24 fps and pauses when hidden or closed. Version 0.03 has
+Rendering is capped at 24 fps and pauses when hidden or closed. Version 0.05 has
 local Firefox gameplay and pipeline-ordering coverage; a full physical-console
 installation with this version remains unverified. It does not yet include a
 verified fix for the reported interrupted final upload in version 0.01.
