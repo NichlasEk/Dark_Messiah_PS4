@@ -735,9 +735,7 @@ void dm_gdi_ext_text_out(RecompCpu *cpu, uint32_t hdc, int32_t x, int32_t y,
 }
 
 RecompFn recomp_resolve_import_handler(const char *dll, const char *name) {
-    (void)dll;
-    (void)name;
-    return NULL;
+    return recomp_win32_resolve_hot_import(dll, name);
 }
 
 uint32_t recomp_dm_fls_get(uint32_t idx) { return (idx < MAX_FLS_SLOTS) ? g_fls_vals[idx] : 0u; }

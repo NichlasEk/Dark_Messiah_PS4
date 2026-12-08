@@ -526,6 +526,56 @@ extern uint32_t recomp_dm_fls_get(uint32_t idx);
 extern uint32_t recomp_dm_fls_set(uint32_t idx, uint32_t val);
 extern __thread uint32_t g_recomp_tid_override;
 
+/* Resolve these tiny, frequent CRT support imports once at load time. Keep
+ * the same TLS/error state and stdcall behavior as the generic dispatcher. */
+static void hot_tls_get(RecompCpu *cpu) {
+    stdcall_ret(cpu, 1, recomp_sc_tls_get(arg32(cpu, 0)));
+}
+static void hot_tls_set(RecompCpu *cpu) {
+    stdcall_ret(cpu, 2, recomp_sc_tls_set(arg32(cpu, 0), arg32(cpu, 1)));
+}
+static void hot_fls_get(RecompCpu *cpu) {
+    stdcall_ret(cpu, 1, recomp_dm_fls_get(arg32(cpu, 0)));
+}
+static void hot_fls_set(RecompCpu *cpu) {
+    stdcall_ret(cpu, 2, recomp_dm_fls_set(arg32(cpu, 0), arg32(cpu, 1)));
+}
+static void hot_get_last_error(RecompCpu *cpu) {
+    stdcall_ret(cpu, 0, g_last_error);
+}
+static void hot_set_last_error(RecompCpu *cpu) {
+    g_last_error = arg32(cpu, 0);
+    stdcall_ret(cpu, 1, 0);
+}
+RecompFn recomp_win32_resolve_hot_import(const char *dll, const char *name) {
+    if (!dll || !name || strcasecmp(dll, "kernel32.dll") != 0) return NULL;
+    if (strcmp(name, "TlsGetValue") == 0) return hot_tls_get;
+    if (strcmp(name, "TlsSetValue") == 0) return hot_tls_set;
+    if (strcmp(name, "FlsGetValue") == 0) return hot_fls_get;
+    if (strcmp(name, "FlsSetValue") == 0) return hot_fls_set;
+    if (strcmp(name, "GetLastError") == 0) return hot_get_last_error;
+    if (strcmp(name, "SetLastError") == 0) return hot_set_last_error;
+    return NULL;
+}
+
+/* The CRT getter saves/restores last error around TLS/FLS access. These exact
+ * handlers leave it unchanged. Validate every IAT target before eliding them;
+ * an unresolved/replaced target or missing TLS value uses the lifted path. */
+uint32_t recomp_win32_existing_thread_data(uint32_t get_error, uint32_t tls_get,
+                                    uint32_t set_error, uint32_t slot) {
+    const uint32_t base = RECOMP_IAT_TRAMPOLINE_BASE;
+    const uint32_t limit = RECOMP_COM_TRAMPOLINE_BASE;
+    if (get_error < base || get_error >= limit || (get_error & 3u) ||
+        tls_get < base || tls_get >= limit || (tls_get & 3u) ||
+        set_error < base || set_error >= limit || (set_error & 3u)) return 0;
+    if (recomp_import_handler((get_error-base)/4u) != hot_get_last_error ||
+        recomp_import_handler((set_error-base)/4u) != hot_set_last_error) return 0;
+    RecompFn getter = recomp_import_handler((tls_get-base)/4u);
+    if (getter == hot_tls_get) return recomp_sc_tls_get(slot);
+    if (getter == hot_fls_get) return recomp_dm_fls_get(slot);
+    return 0;
+}
+
 static inline int dispatch_fast_import(RecompCpu *cpu, uint8_t tag) {
     switch (tag) {
         case FAST_ENTER_CS: recomp_enter_critical_section(cpu); return 1;

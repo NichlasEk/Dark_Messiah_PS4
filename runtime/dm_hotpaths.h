@@ -1,6 +1,20 @@
 #ifndef DM_HOTPATHS_H
 #define DM_HOTPATHS_H
 #include "recomp_cpu.h"
+#include "recomp_import_handlers.h"
+/* Fingerprinted materialsystem CRT thread-data getter, initialized TLS only.
+ * The nonzero original path preserves every register except EAX and ESP. */
+static inline int dm_material_existing_thread_data(RecompCpu *cpu) {
+    uint8_t *_mem=cpu->mem; (void)_mem;
+    if (cpu->mem_size < 0x00d27798u) return 0;
+    uint32_t value = recomp_win32_existing_thread_data(
+        mem_r32(cpu,0x00cf60b4u), mem_r32(cpu,0x00d27790u),
+        mem_r32(cpu,0x00cf60b0u), mem_r32(cpu,0x00d05b28u));
+    if (!value) return 0;
+    cpu->eax=value;
+    cpu->esp+=4u;
+    return 1;
+}
 /* engine.dll's locale-aware tolower has an exact ASCII branch. Avoid its
  * emulated prologue/epilogue only when the guest locale selects that branch.
  * Other locales and extended characters retain the lifted implementation. */

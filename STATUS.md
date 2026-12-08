@@ -1,11 +1,33 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
+**2026-12-08 — Load Fast 2 delivered for physical testing:** the material CRT
+getter now accepts the game's actual FLS path, with current IAT validation and
+fallback to original initialization. TLS/FLS/error imports have direct handlers.
+Native ABBA mean map-start -> lightmaps is 9.355 -> 8.703 s (7.0% shorter than
+Load Fast 1); process CPU is 9.302 -> 8.667 s (6.8%). Read work matches in all
+four runs. Actual FLS fast return was verified separately with a debugger.
+98304 exact CRT CPU comparisons across two host memory configurations, thread
+isolation tests, Linux/PS4 builds and all 29 package checks pass. PS4 speedup
+remains unmeasured; working load diagnostics remain enabled.
+FTP upload and full readback verified 167378944 bytes at
+`/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg` on `.242`.
+SHA-256: `e059574b7a9f0b8f8a9961e20ba2d9bcafe7dd6aca60d71fb21451a79f42ad6a`.
+The superseded TLS-only candidate from December 7 was never uploaded.
+Next: repeat the same physical load and collect its log before restarting.
+See [HANDOFF.md](HANDOFF.md) and [docs/LOAD_PROFILING.md](docs/LOAD_PROFILING.md).
+
+**2026-12-07 — Load Fast 1 feels faster on physical PS4:** user confirms a
+clearly faster load. The first map-start -> lightmaps interval changed from
+32.627 to 27.079 s (17.0%) with identical read bytes/calls; CPU fell from 25.008
+to 20.471 s. This single pair does not control disk caches or time final scene
+visibility. Keep the exact Load Fast 1 package as rollback.
+
 **2026-12-07 — Load Fast 1 CPU candidate:** native ABBA testing reduced the
 map-start to lightmaps interval from 11.972 s to 9.652 s on average (19.4%).
 All four runs read identical byte counts and completed successfully. Guarded
 ASCII string comparisons and material lowercase now avoid repeated lifted work;
 540648 differential cases pass across two host memory configurations. Linux and
-PS4 builds and all 29 package checks pass. PS4 speedup remains unmeasured.
+PS4 builds and all 29 package checks pass; the physical follow-up is above.
 Package: `/data/pkg/DarkMessiah-Load-Fast1-20261207.pkg` on `.242`.
 SHA-256: `6f041ad147cd0f3142c4c44669b4dcda6c441012de700318478db3b7323009f3`.
 Diagnostics remain enabled for comparison with the preserved Profile 2 package.

@@ -1,9 +1,11 @@
 # Loading diagnostics
 
-Install `DarkMessiah-Load-Fast1-20261207.pkg` from `/data/pkg` on the PS4.
+Install `DarkMessiah-Load-Fast2-20261208.pkg` from `/data/pkg` on the PS4.
+Upload and full FTP readback are verified; physical speedup is still pending.
 This CPU optimization candidate retains the working Profile 2 diagnostics.
 Repeat the same loading action as the baseline; the Profile 2 package remains
-available for comparison.
+available for comparison. The physically accepted Load Fast 1 package is the
+rollback for Load Fast 2.
 It contains the matched Render Test 2 shaders and enables diagnostics by default.
 First start to the menu and verify `[load-sample]` / `[load-total]` records
 are present over FTP. Profile 1 used stderr and produced no diagnostic records

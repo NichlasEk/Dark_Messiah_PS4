@@ -15,7 +15,11 @@ COMPARE_ANCHOR = 'L_202ca846:;'
 COMPARE_PRELUDE = '\n    if (dm_stricmp_ascii_run(cpu)) goto L_202ca86f;'
 MATERIAL_PATTERN = r'void fn_00ce182e\(.*?\n\}'
 MATERIAL_FINGERPRINT = 'cf85bea25756d48c3017a9a6cc62be473b54e041a6d402599fc4cbeac1719481'
+THREAD_PATTERN = r'void fn_00ce793c\(.*?\n\}'
+THREAD_FINGERPRINT = '81a96223920bdaf6fe4eaee3d775698358d88246980bc45520661b4c4388566c'
+THREAD_PRELUDE = '\n    if (dm_material_existing_thread_data(cpu)) return;'
 RULES = [
+    ('material thread data',THREAD_PATTERN,THREAD_FINGERPRINT,None,THREAD_PRELUDE),
     ('engine lowercase',PATTERN,FINGERPRINT,None,PRELUDE),
     ('material lowercase',MATERIAL_PATTERN,MATERIAL_FINGERPRINT,None,PRELUDE),
     ('engine stricmp',COMPARE_PATTERN,COMPARE_FINGERPRINT,COMPARE_ANCHOR,COMPARE_PRELUDE),

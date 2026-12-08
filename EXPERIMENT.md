@@ -380,3 +380,112 @@ available unchanged as rollback.
 FTP delivery verified by full readback: 167378944 bytes at
 `/data/pkg/DarkMessiah-Load-Fast1-20261207.pkg` on `192.168.32.242:2121`,
 matching the SHA-256 above. Live game data and saves were not replaced.
+
+# Load Fast 1 physical result and Load Fast 2 dispatch experiment
+
+The user reports a clearly faster load on PS4. Saved log:
+`build-ps4/load-fast1/physical/user-faster.log`. Compared with Profile 2, the
+first map-start -> lightmaps interval changed from 32.627403 to 27.079422 s
+(17.0% shorter); process CPU from 25.007786 to 20.471487 s. Both intervals
+contain 72380 VPK reads returning 233667028 bytes and two loose reads returning
+289392 bytes. Read wall time also fell from 8.205 to 7.308 s; this single pair
+is not controlled for storage cache state. The interval ends at an engine marker,
+not a measured final visible frame. User confirmation provides separate evidence
+of perceived improvement. Preserve the exact Load Fast 1 package as rollback.
+
+A fresh native CPU capture of Load Fast 1 completed with 8334 samples, zero lost,
+and exit 0. `build-ps4/load-fast2/perf.data` and `profile.txt` include startup,
+loading and early rendering. A narrower interior loading window (perf timestamps
+138345..138353, within map-start -> lightmaps) shows recomp_call 6.02%,
+dispatch_fast_import 3.25%, recomp_win32_dispatch 2.05%, and the material CRT
+thread-data helper 2.32%. Sampling the generic import dispatcher shows substantial
+prologue/epilogue and switch overhead even for tiny TLS/error functions.
+
+Load Fast 2 resolves kernel32 TlsGetValue, TlsSetValue, GetLastError and
+SetLastError to direct handlers through the existing import-handler slot.
+Static and dynamically registered imports already use this resolver. Handlers
+share the existing TLS/error storage and stdcall rules. Unrecognized DLL/name
+pairs retain the dispatcher. No TLS values or locale data are cached.
+`tests/test_hot_imports.py` compiles the actual runtime sources and tests full
+CPU and memory preservation, stack cleanup, valid/invalid TLS indices, shared
+state with existing TLS helpers and isolation across four concurrent threads.
+It passes. The package keeps working load diagnostics for physical comparison.
+
+The initial direct-handler-only ABBA experiment did not establish a loading
+improvement: baseline wall 9.613/9.591 s versus candidate 10.005/9.506 s;
+process CPU 9.579/9.581 versus 9.626/9.316 s. Keep these exploratory results
+under `build-ps4/load-fast2/dispatch-only/`; they are not a speedup claim.
+
+The final candidate also shortcuts the fingerprinted materialsystem CRT
+thread-data getter's already-initialized path. It validates all three current
+IAT targets against the exact GetLastError/TlsGetValue/SetLastError handlers
+on every call, then reads the current thread's TLS slot. Unknown targets, empty
+slots and small guest arenas return untouched to the lifted implementation.
+Allocation, error and initialization branches remain original. CPU registers
+and flags match across 16384 cases in each of two host memory configurations;
+invalid IAT and missing TLS fallback tests pass. Dead callee stack scratch and
+host diagnostic call-ring/count entries for skipped imports are not reproduced.
+Earlier ASCII lowercase and string-comparison differential tests also pass.
+
+Final candidate ABBA native integration completed with four zero exits. Wall
+intervals: 9.709822 / 9.215838 / 9.223838 / 9.608716 s, baseline/fast/fast/baseline.
+Process CPU: 9.531020 / 9.215662 / 9.198572 / 9.561232 s. Mean wall decreased
+4.5% (9.659269 -> 9.219838 s), CPU 3.6% (9.546126 -> 9.207117 s). Each interval
+had 77571 VPK reads / 359770474 bytes, 2 loose reads / 761400 bytes and 10187
+Steam opens. Native warm-cache measurements do not establish Jaguar speedup.
+Artifacts: `build-ps4/load-fast2/comparison.json`, `workload.json`, numbered logs.
+
+Linux and PS4 builds pass. Load Fast 2 passes all 29 package checks. Exact local
+package: `build-ps4/load-fast2/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+SHA-256: `ccbb5b99a241b184e05ed13f48ca123f2f2ca1bb3458c96d02c061fe84b93cdc`.
+The initial FTP connection to `.242:2121` was refused, before any upload began.
+Target once FTP is enabled: `/data/pkg/DarkMessiah-Load-Fast2-20261207.pkg`.
+Physical installation and performance measurement remain pending.
+
+Late adoption check: 8381 samples, zero lost, exit 0. `adoption.log` resolves
+FlsGetValue; annotated `recomp_win32_existing_tls` samples show rejection before
+the final TLS get. The material CRT uses the FLS variant, which the current
+shortcut does not accept. Do not attribute the measured improvement to this
+CRT shortcut. Extend/verify FLS adoption before delivery. User paused work for
+the night; no package uploaded, no candidate commit/push. See HANDOFF.md.
+
+# Load Fast 2 FLS correction — 2026-12-08
+
+User resumed and FTP on `.242:2121` is reachable. The CRT shortcut now accepts
+the exact resolved FlsGetValue handler as well as TlsGetValue, using their
+existing separate storage; no thread-local values are cached. Six tiny kernel32
+TLS/FLS/error imports have direct handlers. The original getter is retained
+for missing state or unknown/replaced/misaligned IAT targets.
+
+Actual runtime sources (including the FLS implementation in recomp_dm_shims.c)
+pass tests for 64 TLS and 128 FLS slots, invalid indices, distinct per-thread
+values, LastError preservation, register/stack/memory behavior, and fallback.
+98304 exact original-versus-fast CRT CPU comparisons pass across native and
+PS4 lifted-memory configurations on host. Linux and PS4 builds pass.
+
+Adoption was checked with two temporary native debugger breakpoints in the
+actual candidate binary: after successful FLS handler validation and on the
+material getter's nonzero fast return. Both hit; slot 6 returned initialized
+thread data. Evidence: `build-ps4/load-fast2-fls/adoption.gdb` and `adoption.log`.
+The breakpoint offsets are specific to this binary. This run proves activation,
+not loading performance. Separate uninstrumented ABBA runs provide timing.
+
+Final FLS-capable ABBA native integration completed with four zero exits. Wall
+intervals in baseline/fast/fast/baseline order: 9.273294 /
+8.791519 / 8.614961 / 9.436332 s. Mean wall decreased 7.0%
+(9.354813 -> 8.703240 s), process CPU 6.8% (9.302383 -> 8.666879 s).
+Each interval had 77571 VPK reads returning 359770474 bytes, 2 loose reads
+returning 761400 bytes and 10187 Steam opens. No background builds ran during
+timing. Native warm-cache timing does not establish a PS4 speedup or measure
+the final visible frame. Evidence: `build-ps4/load-fast2-fls/comparison.json`,
+`summary.json` and numbered logs.
+
+Final Load Fast 2 passes all 29 package checks. Exact local artifact:
+`build-ps4/load-fast2-fls/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+SHA-256: `e059574b7a9f0b8f8a9961e20ba2d9bcafe7dd6aca60d71fb21451a79f42ad6a`.
+The superseded TLS-only artifact is preserved under `build-ps4/load-fast2/`;
+it was never uploaded. Load Fast 1 is the physically accepted rollback.
+
+FTP upload and full readback verified 167378944 bytes at
+`/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg` on `192.168.32.242:2121`, matching the hash above.
+No live game data or saves were replaced. Physical performance test pending.
