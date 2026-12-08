@@ -51,6 +51,13 @@ def apply(directory):
             include=f'#include "{header}"'
             if include not in source:
                 source=source.replace('#include "recomp_cpu.h"','#include "recomp_cpu.h"\n'+include,1)
+        # A fresh lift and an incrementally patched developer tree must emit
+        # the same header order, independent of when each fast path was added.
+        headers=['dm_image_hotpaths.h','dm_texture_profile.h','dm_hotpaths.h']
+        present=[h for h in headers if f'#include "{h}"\n' in source]
+        for h in present:source=source.replace(f'#include "{h}"\n','')
+        if present:
+            source=source.replace('#include "recomp_cpu.h"\n','#include "recomp_cpu.h"\n'+''.join(f'#include "{h}"\n' for h in present),1)
         if source!=original:updates.append((path,source))
     for path,source in updates:
         path.write_text(source)

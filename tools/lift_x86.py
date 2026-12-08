@@ -1395,9 +1395,12 @@ def lift_instruction(ins, func_addrs, local_labels, switch_targets, iat, unimpl_
 # ---------------------------------------------------------------------------
 # Whole-binary discovery & code generation
 # ---------------------------------------------------------------------------
-def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
+def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16, *, progress=None):
     t0 = time.time()
-    pes = [load_pe(path, ov_base) for (path, ov_base) in pe_specs]
+    pes = []
+    for index, (path, ov_base) in enumerate(pe_specs):
+        if progress: progress('module', index, len(pe_specs), path.name)
+        pes.append(load_pe(path, ov_base))
     code_ranges = []
     iat = {}
     for p in pes:
@@ -1488,6 +1491,8 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
                 if ins is None:
                     break
                 visited_global.add(pc)
+                if progress and len(visited_global) % 50000 == 0:
+                    progress('scan', len(visited_global), 0, '')
                 mnem = ins.mnemonic
                 ops = ins.operands
 
@@ -1571,7 +1576,9 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
 
     # Pass 2: Seed callbacks/vtables/CRT init pointers from immediates and data sections
     covered_bytes = set()
-    for pc in visited_global:
+    for covered_index, pc in enumerate(visited_global):
+        if progress and covered_index % 100000 == 0:
+            progress('coverage', covered_index, len(visited_global), '')
         ins = ins_cache.get(pc)
         if ins:
             for b in range(pc, pc + ins.size):
@@ -1618,7 +1625,8 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
         if b0 == 0xC3: return True
         return False
 
-    for p in pes:
+    for module_index, p in enumerate(pes):
+        if progress: progress('references', module_index, len(pes), '')
         for name, va, raw_size, is_code in p["sections"]:
             if is_code or name == ".rsrc":
                 continue
@@ -1645,7 +1653,8 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
                     covered_bytes.add(b)
 
     # Pass 3: MSVC 16-byte aligned uncovered functions preceded by 0xCC (int3) padding
-    for p in pes:
+    for module_index, p in enumerate(pes):
+        if progress: progress('alignment', module_index, len(pes), '')
         img = p["image"]
         base = p["base"]
         for c_lo, c_hi in p["code_ranges"]:
@@ -1668,7 +1677,9 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
     unimpl_counts = collections.Counter()
 
     func_bodies = []  # (addr, code_str)
-    for faddr in sorted_funcs:
+    for function_index, faddr in enumerate(sorted_funcs):
+        if progress and function_index % 500 == 0:
+            progress('functions', function_index, len(sorted_funcs), '')
         # Collect local instructions reachable from faddr without crossing into another function start
         local_ins = {}
         local_labels = set([faddr])
@@ -1794,6 +1805,7 @@ def discover_and_lift(pe_specs, out_dir: Path, num_chunks: int = 16):
             for _, body in sub:
                 f.write(body)
                 f.write("\n\n")
+        if progress: progress('write', ci + 1, num_chunks, '')
 
     # Write dispatch.c
     with open(out_dir / "dispatch.c", "w") as f:

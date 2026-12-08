@@ -1,0 +1,15 @@
+Dark Messiah EutherPort Installer
+Project: https://github.com/NichlasEk/Dark_Messiah_PS4
+
+Original presentation: Blade & Mana, composed by eutherport/assets/compose.py;
+original generated artwork documented in eutherport/assets/README.md.
+
+Browser: LLVM/wasm-clang, CPython for WASI, browser_wasi_shim,
+OpenOrbis create-fself, glslang, SPIRV-Tools, SPIRV-Headers, libpsbc.
+PS4: OpenOrbis, OrbisRecompProvisioner, Vulkan-PS4/OpenGNM/libpsbc,
+FFmpeg Bink decoding. Build recipes and patches are in tools/ and eutherport/.
+The original D3D9 translator is attributed in tools/d3d9-shaders/README.md.
+
+The public installer contains runtime code, toolchains, metadata and original
+presentation assets. Game DLLs, shaders, media and the completed game package
+are generated or read locally from the player's own supported Steam files.

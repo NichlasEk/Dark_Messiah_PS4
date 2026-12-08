@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dark Messiah · EutherPort</title><link rel="stylesheet" href="/build/site.css"><link rel="stylesheet" href="/build/siege.css">
+<body><canvas id="embers" aria-hidden="true"></canvas>
+<header><a class="brand" href="#">EUTHER<span>PORT</span><small>PLAYSTATION 4</small></a><nav aria-label="Language"><button id="sv" aria-pressed="true">SV</button><span>/</span><button id="en" aria-pressed="false">EN</button></nav></header>
+<main><div class="eyebrow" data-i18n="edition">EN NY PORT TILL ASHAN</div><h1>DARK<br>MESSIAH</h1><p class="subtitle">OF MIGHT &amp; MAGIC</p><div class="rule"></div>
+<p class="intro" data-i18n="intro">Ditt spel. Din konsol.<br>Ett nytt sätt att kliva in i mörkret.</p>
+<section class="panel" aria-labelledby="prepare"><div class="step">01 <span data-i18n="local">LOKAL FÖRBEREDELSE</span></div><h2 id="prepare" data-i18n="select">Välj din spelmapp</h2><p data-i18n="help">Välj Dark Messiah Might and Magic Single Player från din egen PC-installation.</p>
+<label class="primary" for="folder" data-i18n="choose">Välj spelmapp <span>↗</span></label><input id="folder" type="file" webkitdirectory multiple>
+<p class="privacy" data-i18n="privacy">Filerna kontrolleras på din dator. Ingenting laddas upp i detta steg.</p>
+<div id="status" role="status" aria-live="polite"></div><progress id="progress" max="1" hidden></progress><div id="elapsed"></div><ol id="results"></ol>
+<div class="development" data-i18n="development">Utvecklingsversion · Filkontroll och återställning fungerar. Kompilering och PS4-installation är ännu inte inkopplade.</div></section>
+<section class="siege-invite"><div><small>BLADE &amp; MANA</small><h2>The Siege</h2><p data-i18n="siegeIntro">Försvara katedralen medan smedjan arbetar.</p></div><button id="open-siege" data-i18n="siegePlay">Spela medan du väntar ↗</button></section>
+<footer><span data-i18n="footer">BYGGT FÖR SPELARE. DRIVET AV NYFIKENHET.</span><span>EUTHERPORT / EPRT00005</span></footer></main>
+<aside class="sound"><canvas id="fft" width="130" height="32" aria-hidden="true"></canvas><div><small>ORIGINAL SCORE</small><span>BLADE &amp; MANA</span></div><button id="music" aria-pressed="false" data-i18n="play">Spela musik</button></aside>
+<audio id="audio" src="/build/music.ogg" loop preload="none"></audio>
+<dialog id="siege-dialog" aria-labelledby="siege-title">
+<div class="siege-heading"><div><small>BLADE &amp; MANA</small><h2 id="siege-title">THE SIEGE</h2></div><button data-siege="close">Back to installer</button></div>
+<div class="siege-score" aria-live="off"></div>
+<canvas id="siege-canvas" width="960" height="540" tabindex="0" aria-label="The Siege: hold the left mouse button or F to draw the bow, release to fire. Space kicks. P pauses. Escape returns to the installer."></canvas>
+<div class="siege-tools"><div class="siege-arrows" role="group" aria-label="Arrows"><button data-arrow="0" aria-pressed="true">1 · Wood</button><button data-arrow="1" disabled>2 · Frost</button><button data-arrow="2" disabled>3 · Fire</button><button data-arrow="3" disabled>4 · Arcane</button></div><button data-siege="kick">Kick · Space</button><button data-siege="magic" disabled>Tempest · Q</button></div>
+<p class="siege-instructions"></p><div class="siege-bottom"><div class="siege-build" role="status" aria-live="polite"></div><button data-siege="pause">Pause</button><button data-siege="restart">New siege</button></div>
+</dialog>
+<script src="/build/siege.js"></script><script src="/build/hash.js"></script><script src="/build/preflight.js"></script><script src="/build/restore.js"></script><script src="/build/pipeline.js"></script><script src="/build/ui.js"></script></body></html>

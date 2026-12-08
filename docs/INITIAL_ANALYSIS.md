@@ -54,7 +54,7 @@ Hela projektet följer `EUTHERPORT_GUIDE.md` strikt:
    - Spelarens webbläsare lyfter DLL:erna, kompilerar C99-enheterna i `wasm-clang`, länkar `eboot.bin` i `wasm-ld` + `create-fself.wasm` och skickar `eboot.bin` + speldata över LAN till PS4:an, som monterar slutpaketet via `game.recipe` (AES-NI XTS).
 2. **Unika PS4 Title IDs (inga krockar med övriga EutherPort-portar):**
    - **Installer:** `TITLE_ID = EPRT00005` (`IV0000-EPRT00005_00-DMMMINSTALLER001`)
-   - **Spel:** `TITLE_ID = DMMM00001` (`IV0000-DMMM00001_00-DARKMESSIAHPS401`)
+   - **Spel:** `TITLE_ID = DMMM00001` (`IV0000-DMMM00001_00-DARKMESSIAHRECOM`)
 3. **Musik, grafik och animationer i installern (lika prioriterat som motorn!):**
    - **Tema:** Dark Fantasy / Ashan — djup obsidian, glödande run-guld, fackeleld och magisk smaragd/blå mana-aura.
    - **Originalmusik ("Ashes of Ashan" / "Blade & Mana"):**

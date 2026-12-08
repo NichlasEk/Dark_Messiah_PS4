@@ -16,7 +16,7 @@ SPV_PACK_ENTREE = 96
 UBO_BINDING = 15
 
 
-def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
+def patch_spv(spv_bytes, ubo_binding=UBO_BINDING, *, deduplicate=True):
     words = list(struct.unpack(f"<{len(spv_bytes) // 4}I", spv_bytes))
     assert words[0] == 0x07230203, "invalid SPIR-V magic"
     bound = words[3]
@@ -227,7 +227,7 @@ def patch_spv(spv_bytes, ubo_binding=UBO_BINDING):
                     out_words.extend(einst)
 
     result = struct.pack(f"<{len(out_words)}I", *out_words)
-    if non2d_img_types:
+    if non2d_img_types and deduplicate:
         # Cube/3D -> 2D may make image and sampled-image types identical.
         result = subprocess.run(["spirv-opt", "--skip-validation", "--remove-duplicates", "-o", "-", "-"],
                                 input=result, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout

@@ -1,0 +1,170 @@
+[
+  {
+    "path": "bin/launcher.dll",
+    "base": 4194304,
+    "size": 184320,
+    "sha256": "cfa03aff69dce0c27442e2d6f9ac065b999ead8160c628b8113ab3ad0f407dc3"
+  },
+  {
+    "path": "bin/tier0.dll",
+    "base": 4456448,
+    "size": 208896,
+    "sha256": "ee1862c6bf5c7211841bea5669e4a99152f28333e4cc8d038c3ba244e98224ce"
+  },
+  {
+    "path": "bin/vstdlib.dll",
+    "base": 4718592,
+    "size": 118784,
+    "sha256": "d6694d02557e70b0f8f78e6d3016090bc93709e63a4558f07f5cb688a5db3d12"
+  },
+  {
+    "path": "bin/filesystem_steam.dll",
+    "base": 4849664,
+    "size": 303104,
+    "sha256": "750abc34c1cc97c7ddd48d21a6123e576709824eb27e78ddb1b35a08aca40381"
+  },
+  {
+    "path": "bin/engine.dll",
+    "base": 536870912,
+    "size": 4055040,
+    "sha256": "312e58ad75cc5214fb1075b6cc03a6a90f7c431c11cd0fb87eaa7d2a57a3080d"
+  },
+  {
+    "path": "bin/materialsystem.dll",
+    "base": 13107200,
+    "size": 581632,
+    "sha256": "13c7d9a0650da1b84a70cfecf3982479c905879e8948dc604490c9687fcc13d0"
+  },
+  {
+    "path": "bin/shaderapidx9.dll",
+    "base": 13828096,
+    "size": 598016,
+    "sha256": "59f33f3963c7777b3cf02f964adbad4f78c6f7c98e112efcece8c25053da78d6"
+  },
+  {
+    "path": "bin/stdshader_dx9.dll",
+    "base": 14548992,
+    "size": 229376,
+    "sha256": "ba6853970eb8d26f0c285ceea698ec905d7725e1a0e8de71db839e7690a601f3"
+  },
+  {
+    "path": "bin/stdshader_hdr_dx9.dll",
+    "base": 14876672,
+    "size": 6664192,
+    "sha256": "825790bfeb4114147caecd2eb475ae367600ff48d6c440c6476c3d6a3a5a915a"
+  },
+  {
+    "path": "bin/studiorender.dll",
+    "base": 21823488,
+    "size": 454656,
+    "sha256": "1b9db67ccad05218c36e34cab35dd34faebcdb39452edee1d515cbe35d8c3945"
+  },
+  {
+    "path": "bin/datacache.dll",
+    "base": 24838144,
+    "size": 126976,
+    "sha256": "7ec8a375b7175e84d2909695493c3c0c3e9733026ef8ed303ca97c685fc0b00a"
+  },
+  {
+    "path": "bin/vphysics.dll",
+    "base": 25034752,
+    "size": 1187840,
+    "sha256": "53508e00e982a6799620f9cfb98165f3a4775d265dcfed37e2098cb17f789a1d"
+  },
+  {
+    "path": "bin/vgui2.dll",
+    "base": 26345472,
+    "size": 430080,
+    "sha256": "e4a53246c7ca4f8fc2bd531feafb56127ae45ffcff685837a63bcffc82e9fbea"
+  },
+  {
+    "path": "bin/vguimatsurface.dll",
+    "base": 26804224,
+    "size": 786432,
+    "sha256": "ca0948ec0d1b7b0898e404870a587396b7355afa072b7e309de10c27294728a5"
+  },
+  {
+    "path": "bin/gameui.dll",
+    "base": 27721728,
+    "size": 1757184,
+    "sha256": "142f619cacb5609ddbb00f8624d6dd444d6ef7d90a28f3bbd9f6f2cd4969cf01"
+  },
+  {
+    "path": "bin/soundemittersystem.dll",
+    "base": 29622272,
+    "size": 212992,
+    "sha256": "398444a986a9a307cf140650e3f5b005972fa497945fdb10cf3acde2c77432bc"
+  },
+  {
+    "path": "bin/unicode.dll",
+    "base": 29884416,
+    "size": 53248,
+    "sha256": "5bc2f0c6d4df0d6bf7645141f3e216401558e28b24618c3ed4792ca2d4a1277b"
+  },
+  {
+    "path": "bin/vaudio_miles.dll",
+    "base": 29949952,
+    "size": 57344,
+    "sha256": "ecb8b229cef4a2beb0e287c02efa07da351a9a7d7221f2b07aedc782939dd7c0"
+  },
+  {
+    "path": "bin/mss32.dll",
+    "base": 30015488,
+    "size": 378880,
+    "sha256": "0f7ff2c90ed0128ec85cba9e0d36dbb7995ca3a7e11bffe477ec0c7fa5767c80"
+  },
+  {
+    "path": "bin/binkw32.dll",
+    "base": 30605312,
+    "size": 194560,
+    "sha256": "dafc0964ed4be45afc87b9fab269ec350556c740de39fc258e048f0c1021368b"
+  },
+  {
+    "path": "mm/bin/client.dll",
+    "base": 603979776,
+    "size": 4505600,
+    "sha256": "1e1d8323e0e842a88850fa78e3f1104b46c10c186262da80549bb749f9bbdeb3"
+  },
+  {
+    "path": "mm/bin/server.dll",
+    "base": 570425344,
+    "size": 9150464,
+    "sha256": "0d416febf266bd62c3ee39df139daa02a6af31f59a4f0930f605c0ae1ca3273d"
+  },
+  {
+    "path": "bin/datamodel.dll",
+    "base": 46661632,
+    "size": 847872,
+    "sha256": "707e13421d0180bf883a8111452457bbc90de8387017550fc5965e451eabe683"
+  },
+  {
+    "path": "bin/dmserializers.dll",
+    "base": 47710208,
+    "size": 126976,
+    "sha256": "93bc0a54a4760a05d8227ab498fa01ec6d75e209880c0d7fdd66fbbffbcd38d1"
+  },
+  {
+    "path": "bin/valve_avi.dll",
+    "base": 47906816,
+    "size": 77824,
+    "sha256": "9816c41271e3e2da4b9cab86d895e50bb9e805819cf918c0a86dcb225568f09d"
+  },
+  {
+    "path": "bin/stdshader_dx6.dll",
+    "base": 48103424,
+    "size": 167936,
+    "sha256": "1ad6ac48f2280716a2e00dff0b19b5b5a120ead8b6bd7a15a0524275ceb107f6"
+  },
+  {
+    "path": "bin/stdshader_dx7.dll",
+    "base": 48365568,
+    "size": 122880,
+    "sha256": "2dd1f3c4d2e31ab2372d40d471f7b933bef3dd4e7a091475861dc12b8f7001a9"
+  },
+  {
+    "path": "bin/stdshader_dx8.dll",
+    "base": 48562176,
+    "size": 217088,
+    "sha256": "485dc3c8b64e36dbf24fa16d82c8c7277fd9b19743e2df5381166e57f1585320"
+  }
+]

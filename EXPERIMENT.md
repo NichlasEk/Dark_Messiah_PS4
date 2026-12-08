@@ -768,3 +768,183 @@ was retrieved. The measured 17.492 s interval belongs to Fix 1.
 
 Existing tests/build/package evidence was reviewed before publication; only
 acceptance documentation changed after delivery. No new performance claims.
+
+
+# EutherPort input restoration — 2026-12-08
+
+The earlier assumption that public installation requires a live PC process was
+incorrect for the verified local Steam DLL version. All 83 protected exports can
+be reconstructed by copying existing code blocks from each original DLL's `.sll`
+section. No captured code or literal game bytes are needed in the installer.
+
+`eutherport/browser/restore-profile.json` contains only original/restored SHA-256,
+file sizes, checksum offsets and 86 source/destination/length copy records. Three
+server zero-filled regions contain adjacent functions and need two source blocks.
+Whole-file comparisons match all three previously verified reference DLLs.
+
+`node tests/test_installer_restore.cjs` passes exact reconstruction, original-input
+immutability, unsupported/truncated input, malformed profile and output hash
+failure checks. Pure JS SHA-256 also matches Node crypto boundary vectors.
+Firefox BiDi tested local restoration of all three original files, SV/EN switching,
+playing the original Blade & Mana score and nonzero live FFT values. Screenshot:
+`build/eutherport/browser-test/screenshot.png`. BiDi supplied File objects had
+relative paths assigned explicitly because setFiles lacks folder-picker paths.
+This validates browser code, not a physical PS4 installer or completed game build.
+
+Original artwork and procedural tracker composition are in `eutherport/assets`.
+The web UI explicitly marks compilation/PS4 installation as not connected yet.
+No installer PKG has been created or published at this stage.
+
+
+### EutherPort browser compiler and clean installer validation (2026-12-08)
+
+- All 65 lifted reference units compile through the actual WASM Clang, then
+  link through WASM LLD/create-fself. The private eboot is 130614288 bytes,
+  SHA-256 `bcf140f123b97aac3ea245562e0f4678d9b6c17f683720049d2000d550278c5f`.
+- The complete 1773-shader profile runs through WASI Python, WASM glslang,
+  SPIRV-Tools and libpsbc. All 1772 shared SPIR-V entries match the accepted
+  atlas pack byte-for-byte; the two invalid SM1 extent keys are replaced with
+  the actual white-shader key. The 1772-entry GCN pack matches the accepted
+  hardware cache exactly: `0a612d3d3fb856e73906d7dada20a82ee19155e8ef39a40888cbdc51c2b26d44`.
+- The generic cache builder's optional neutral-LUT rewrite is deliberately
+  absent here, matching the accepted Dark Messiah cache. Four shaders would
+  otherwise differ. Native libpsbc confirmed the accepted behavior.
+- Full WASI lifting exposed signed i32 environment pointers above 2 GiB.
+  Normalize Preview 1 i32 arguments to uint32, preserving BigInt offsets.
+  `tests/test_installer_wasi.cjs` reproduces and verifies the boundary directly.
+  Complete WASI source equivalence now passes for all 66 generated files.
+  A fresh build initially differed only in hotpath include ordering;
+  `dm_hotpaths.apply` now canonicalizes that order. The full rerun passed.
+- Host installer test verified all 150 allowed game files, every browser
+  resource, rejected invalid uploads, hash-verified resume, preserved player
+  settings/saves, and byte-identical assembled PKG; package validation passed.
+- The public payload has 5 lifter helpers, 20 headers, 40 clean link inputs
+  and 7 shader helpers. It contains no lifted chunks, DLLs, VPKs, game shader
+  packs or game data directory. The private 130614288-byte game eboot is
+  omitted from the package recipe, represented only by a reconstruction span.
+- TV framebuffer inspected at 1280x720. Its QR decodes to
+  `http://eutherport.local` with zbar. Package artwork is RGB, 512x512 and
+  1920x1080. Original MOD/OGG music and browser language/audio/FFT work.
+- This is host/WASM evidence, not proof of installation or gameplay on PS4.
+  The accepted Intro-Gap-Fix2 package remains untouched. Installer FTP check
+  currently gets connection refused at 192.168.32.242:2121.
+
+- Firefox full pipeline passed with 64 verified cached objects and one real
+  browser compilation, all shader phases, all 150 console-file checks and a
+  byte-identical assembled game PKG. Browser elapsed time was 30 min 34 s.
+- The final installer candidate is 97583104 bytes (about 93 MiB), SHA-256
+  `c3e459d715286206506b0586f171251090fc713760442da95f5bfbfe561cd89c`.
+  The final cache path verifies all 65 object hashes before deciding whether
+  code translation is needed. Complete-cache Firefox validation passed in
+  9 min 37 s: zero translation/compilation jobs, one link job, four Python
+  shader phases and three shader-tool phases. The resulting PKG is identical
+  to its reference and passes all 29 package checks. Music and live FFT passed.
+- Pinned shader-tool build script was executed. Rebuilt glslang and spirv-opt
+  WASM binaries match the initial binaries exactly. Rebuilt libpsbc produces
+  the same complete GCN pack as the accepted native cache. The recorded base
+  patch reproduces all 9 modified libpsbc source files from a clean Git archive.
+
+- Final packed lifter helpers were compared to the current source files.
+  The dedicated Firefox scope and temporary preview HTTP server are stopped.
+  Physical PS4 testing remains pending; FTP still refuses connection.
+  Exact artifact/check results: `build/eutherport/installer-validation.json`.
+
+## 2026-12-08 — EutherPort Desktop preview 0.1
+
+Implemented a native Qt Quick/PySide6 desktop app in `eutherport/desktop/`.
+The interface uses the original artwork/music, bundled Liberation Serif,
+English/Swedish controls, Steam-library discovery, bounded worker selection,
+a per-operation progress display, elapsed timer, log and separate build/FTP
+steps. The small-screen layout scrolls instead of clipping the controls.
+Linux chooses native Wayland when a Wayland session is available. Windows
+uses Qt's Windows platform plugin and a native launcher; neither platform
+uses an embedded web browser for the UI.
+
+The local Node adapter runs the existing installer worker and clean tool
+bundle. It verifies all source-media hashes, preserves original game files,
+caches generated sources/objects/executable/completed shaders and assembles
+the existing code-free PKG recipe with Python AES-XTS. FTP is anonymous
+GoldHEN-style, restricted to the known game-data/package destinations, with
+full SHA-256 readback, temporary upload names and rename only after checking.
+It skips `mm/SAVE` and `mm/cfg`, never deletes remote trees and does not install
+or launch a console package. Desktop tests did not contact the user's PS4 or
+interrupt the active browser installer.
+
+Verified so far:
+
+- Source and packaged Linux app start with `Qt platform: wayland`; actual
+  framebuffer preview: `build/eutherport/desktop-final-wayland.png`.
+- Portable Windows runtime, native launcher and Qt Windows UI start under an
+  isolated Wine prefix. This is **not** Windows 11 hardware validation.
+  Preview: `build/eutherport/desktop-final-windows.png`. Windows Node compiled
+  a real object, a GLSL shader and a GCN shader matching the reference; the
+  Windows Python package assembler also produced the identical game PKG.
+- Real Qt-control test passed EN/SV clicks, invalid-game error handling,
+  re-enabling the build control and progress rendering.
+- Three local integration tests passed path rejection, failed assembly
+  preserving the prior package, FTP hash-verified resume, same-size corruption,
+  cancellation, corrupt-readback protection and save preservation.
+- Cold translation generated all 66 reference sources byte-for-byte, followed
+  by a real `dispatch.o` compilation and matching PS4 executable. The other
+  64 objects were seeded from the previously validated private compiler cache.
+  That test was deliberately interrupted after linking to exercise resume;
+  its `KeyboardInterrupt` is expected, not a build failure.
+- Separate complete shader run used all 65 validated object-cache entries,
+  built all 1,773 SPIR-V and 1,772 GCN entries, and assembled a game PKG identical
+  to `DarkMessiah-EutherPort-reference.pkg`. See `test-desktop-resume.log`.
+- Full-media FTP test passed all 150 files, using hash-verified resume for
+  existing files and actual upload/readback of one original data file plus
+  the game PKG. Save/config sentinels remained intact.
+- Interrupted cold build resumed with verified shader outputs from the
+  separate shader run and assembled an identical PKG. A second resume test
+  checked all cached source hashes, rebuilt one removed object without
+  translating again, reused finished shaders and produced the identical PKG.
+- Final archive checksums and bundled source/resource consistency passed.
+  Evidence is indexed in `build/eutherport/desktop-validation.json`.
+  Temporary test data/logs remain under ignored `build/eutherport/`; all
+  temporary apps, FTP test servers and the isolated Wine prefix are stopped.
+
+Portable artifacts (no original game files or game PKGs):
+
+- `build/eutherport/desktop-dist/EutherPort-Desktop-0.1-linux-x64.tar.gz`
+  — 391247756 bytes, SHA-256
+  `d590c90524b73df6feb00e0b7d218b9ece190d53ba75c4fbcc1246013b180e82`.
+- `build/eutherport/desktop-dist/EutherPort-Desktop-0.1-windows-x64.zip`
+  — 269330950 bytes, SHA-256
+  `3157833a4ee0c57402bf2de213060da56251583392dcb0faf684df540491ac7d`.
+
+Linux compatibility beyond this host, physical Windows 11, and delivery from
+Desktop to a real PS4 remain separate unverified gates. The campaign is still
+not fully playtested. No release upload, commit or push was performed.
+
+## 2026-12-08 — EutherPort 0.03 Siege build
+
+Added optional Canvas archery survival game and phase-driven unlocks, with automatic
+PS4 transfer preserved. Generated cathedral and alpha enemy atlas are local assets.
+Model and mocked pipeline tests passed. Real Firefox interaction test passed:
+charged headshot, pause/close, unlocks, completion, English/Swedish and mobile
+layout. After cached lighting optimization, local headless Firefox measured 24 fps,
+4.24 ms render EMA and 9 ms maximum with 14 enemies. These measurements do not
+prove laptop performance or physical PS4 installation. User's concurrent 0.01
+console run was left untouched. The earlier final upload interruption remains
+unresolved; this build does not claim to fix it.
+
+User subsequently reported that the retried installation succeeded on the
+physical PS4. Documented recovery: fully restart the PS4 installer app, reload
+the browser page, and select the game folder again. This confirms recovery in
+that run, not the cause of the earlier interruption or a 0.03 console test.
+
+## 2026-12-08 — Public installer release preparation
+
+Reviewed all 311 historical Git blobs for private game-payload paths and common
+credential signatures; no matches. Reviewed installer staging and link archive:
+no game DLLs, VPKs, Bink videos, shader packs or private game objects. The release
+asset is the installer PKG only, with SHA-256 sidecar; generated game packages
+and local Desktop archives stay outside this release.
+
+Local server integration passed all 150 manifest files, invalid-request checks,
+hash-verified reuse, save/settings preservation and byte-identical final PKG
+assembly. Restore/profile, VCS, shader-length and Siege model/pipeline tests
+passed. Desktop unit tests passed using the existing isolated Desktop venv.
+The physical-console retry success applies to the earlier installer; 0.03
+physical installation and full campaign completion remain unverified.

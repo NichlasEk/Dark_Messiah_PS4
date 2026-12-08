@@ -3,9 +3,27 @@
 Statisk x86-32-rekompilering och zero-copyright **EutherPort**-port av *Dark Messiah of Might and Magic (Single Player)* (Source Engine 7) till:
 
 1. **Linux native Wayland + Vulkan** — full 3D-grafik, belysning, ljud, WASD + 1:1 mouselook, Save/Load, live brightness/gamma och persistent inställningsregister.
-2. **PlayStation 4 (OpenOrbis + `vulkan-ps4` + `opengnm` + `opengnm-psbc`)** — körs i 3D på riktig PS4-hårdvara (GoldHEN) med 1 582 förkompilerade AMD GCN ISA-shaders (`dm-gcn.pak`), full 3D-belysning, Darkvision (3D LUT), ljud, Save/Load och DualShock 4-stöd.
+2. **PlayStation 4 (OpenOrbis + `vulkan-ps4` + `opengnm` + `opengnm-psbc`)** — körs i 3D på riktig PS4-hårdvara (GoldHEN) med 1 772 förkompilerade AMD GCN ISA-shaders, full 3D-belysning, Darkvision (3D LUT), ljud, Save/Load och DualShock 4-stöd.
 
 > **Zero-Copyright Policy:** Detta arkiv innehåller **0 byte** upphovsrättsskyddad spelkod, binärer (`.exe`/`.dll`), lyftad C-kod (`generated/`), eller spelresurser (`.vpk`/`.bik`). Spelaren tillhandahåller sin egen lagliga PC/Steam-installation.
+
+## Download & install (English)
+
+Download the **installer PKG** from [GitHub Releases](https://github.com/NichlasEk/Dark_Messiah_PS4/releases).
+You need a PS4 that can run homebrew packages, your own supported Steam
+Single Player installation, and a computer browser on the same local network.
+The installer builds the game locally and transfers it automatically to your PS4.
+No original game files are included in the download.
+
+Follow the [installation instructions](eutherport/README.md#playtest-installation),
+including [recovery after an interruption](eutherport/README.md#if-installation-stops-or-reports-an-interruption).
+The first build can take tens of minutes or longer on slower laptops. Play the
+optional **Blade & Mana: The Siege** minigame while you wait.
+
+**Early playtest release:** the full campaign has not been verified. Save often
+and [report reproducible problems](https://github.com/NichlasEk/Dark_Messiah_PS4/issues),
+with the installer version, level, console model and steps to reproduce.
+
 
 ---
 
@@ -55,12 +73,22 @@ Kontrollerna växlar **automatiskt** mellan **3D / FPS-läge** (där muspekaren 
 
 ## Status & Dokumentation
 
+- **Speltestversion:** hela kampanjen är ännu inte verifierad. Spara ofta och rapportera reproducerbara problem.
+- [EutherPort Installer: installation, bygge och speltestrapporter](eutherport/README.md). Den verifierade Steam-versionen förbereds direkt från spelarens filer; inget separat steg med ett körande PC-spel behövs.
 - [Initial analys, arkitektur och etappmål](docs/INITIAL_ANALYSIS.md)
 - **Tilldelade PS4 Title IDs:**
   - Spel-FPKG: `DMMM00001` (`IV0000-DMMM00001_00-DARKMESSIAHRECOM`)
-  - EutherPort Installer *(Phase 4)*: `EPRT00005` (`IV0000-EPRT00005_00-DMMMINSTALLER001`)
+  - EutherPort Installer: `EPRT00005` (`IV0000-EPRT00005_00-DMMMINSTALLER001`)
+
+### EutherPort Desktop
+
+[Native GUI för Linux/Wayland och Windows](eutherport/desktop/README.md): lokal
+byggning, återupptagning och verifierad FTP-överföring. Tidig testversion;
+plattformstester och begränsningar dokumenteras separat.
 
 ### Bygg & Deploy (översikt)
+
+Se även [manuellt PS4-bygge och FTP-installation (engelska)](eutherport/README.md#manual-native-build-and-ftp-installation-advanced), inklusive krav på förberedd byggmiljö och speldata.
 
 - **Linux Wayland + Vulkan:**
   ```bash

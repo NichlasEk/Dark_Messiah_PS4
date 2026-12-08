@@ -2095,12 +2095,30 @@ static uint32_t v_GetFVF(CPU *c, uint32_t s, const uint32_t *a) { (void)c; (void
 static uint32_t shader_longueur(uint32_t p)          /* octets, fin comprise ; 0 si invalide */
 {
     uint32_t v = rd32(p), i = 1;
-    if ((v & 0xFFFE0000u) != 0xFFFE0000u) return 0;
+    uint32_t major = (v >> 8) & 0xFFu;
+    if ((v >> 16 != 0xFFFEu && v >> 16 != 0xFFFFu) || major < 1 || major > 3) return 0;
     while (i < 65536) {
-        uint32_t t = rd32(p + 4 * i);
+        uint32_t t = rd32(p + 4 * i), count;
         if (t == 0x0000FFFFu) return 4 * (i + 1);
-        if ((t & 0xFFFFu) == 0xFFFEu) i += 1 + ((t >> 16) & 0x7FFFu);
-        else i += 1 + ((t >> 24) & 0xFu);
+        if ((t & 0xFFFFu) == 0xFFFEu) count = (t >> 16) & 0x7FFFu;
+        else if (major == 1) {
+            /* SM1 has no encoded instruction length. Register operands have
+             * bit 31 set; DEF's four float literals need explicit handling.
+             * Treating those floats as instructions walked beyond END and
+             * made the shader cache key depend on unrelated guest memory. */
+            uint32_t op = t & 0xFFFFu;
+            if (t & 0x80000000u) return 0;
+            if (op == 81u) count = 5; /* DEF: destination + four floats */
+            else if (op == 31u) count = 2; /* DCL: usage + destination */
+            else {
+                count = 0;
+                while (i + 1 + count < 65536 && (rd32(p + 4 * (i + 1 + count)) & 0x80000000u)) {
+                    if (++count > 8) return 0;
+                }
+            }
+        } else count = (t >> 24) & 0xFu;
+        if (count >= 65536 - i) return 0;
+        i += 1 + count;
     }
     return 0;
 }
