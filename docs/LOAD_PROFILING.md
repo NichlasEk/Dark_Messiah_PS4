@@ -1,7 +1,8 @@
 # Loading diagnostics
 
 Install `DarkMessiah-Load-Fast2-20261208.pkg` from `/data/pkg` on the PS4.
-Upload and full FTP readback are verified; physical speedup is still pending.
+Upload and full FTP readback are verified. On 2026-12-08 the user accepted
+physical loading as fast enough; the instructions below are for future profiling.
 This CPU optimization candidate retains the working Profile 2 diagnostics.
 Repeat the same loading action as the baseline; the Profile 2 package remains
 available for comparison. The physically accepted Load Fast 1 package is the

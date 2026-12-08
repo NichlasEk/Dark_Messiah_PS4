@@ -1,6 +1,6 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
-**2026-12-08 — Load Fast 2 delivered for physical testing:** the material CRT
+**2026-12-08 — Load Fast 2 accepted on physical PS4:** the material CRT
 getter now accepts the game's actual FLS path, with current IAT validation and
 fallback to original initialization. TLS/FLS/error imports have direct handlers.
 Native ABBA mean map-start -> lightmaps is 9.355 -> 8.703 s (7.0% shorter than
@@ -13,7 +13,9 @@ FTP upload and full readback verified 167378944 bytes at
 `/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg` on `.242`.
 SHA-256: `e059574b7a9f0b8f8a9961e20ba2d9bcafe7dd6aca60d71fb21451a79f42ad6a`.
 The superseded TLS-only candidate from December 7 was never uploaded.
-Next: repeat the same physical load and collect its log before restarting.
+User confirms loading is now fast enough. Loading optimization is complete for
+the requested scope; preserve the exact tested package above. This is qualitative
+hardware acceptance, not a measured PS4 speedup percentage.
 See [HANDOFF.md](HANDOFF.md) and [docs/LOAD_PROFILING.md](docs/LOAD_PROFILING.md).
 
 **2026-12-07 — Load Fast 1 feels faster on physical PS4:** user confirms a

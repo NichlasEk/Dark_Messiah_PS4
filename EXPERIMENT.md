@@ -489,3 +489,11 @@ it was never uploaded. Load Fast 1 is the physically accepted rollback.
 FTP upload and full readback verified 167378944 bytes at
 `/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg` on `192.168.32.242:2121`, matching the hash above.
 No live game data or saves were replaced. Physical performance test pending.
+
+# Load Fast 2 physical acceptance — 2026-12-08
+
+User confirms "ja det här är snabbt nog" and requests commit/push. The exact
+Load Fast 2 package above is accepted on physical PS4. This is qualitative
+loading acceptance; no new timed physical comparison is claimed. Preserve the
+accepted artifact and end the current optimization work. Archive caching is
+an optional future experiment, not pending work for this request.

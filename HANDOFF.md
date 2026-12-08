@@ -1,4 +1,4 @@
-# Load Fast 2 — ready for physical test, 2026-12-08
+# Load Fast 2 — accepted on physical PS4, 2026-12-08
 
 Repo: `/run/media/nichlas/Liteon500MB/Dark_Messiah_PS4`, branch `main`.
 
@@ -15,7 +15,7 @@ Linux/PS4 builds and 29 package checks pass. A separate debugger run confirms
 actual FLS guard acceptance and nonzero fast return. Native tests do not prove
 physical speedup or measure final scene visibility.
 
-## Exact delivered candidate
+## Exact accepted package
 
 FTP: `192.168.32.242:2121/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg`
 Local: `build-ps4/load-fast2-fls/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`
@@ -26,13 +26,12 @@ Evidence: `build-ps4/load-fast2-fls/` contains differential/build/package logs,
 Superseded TLS-only experiment remains local under `build-ps4/load-fast2/`;
 it was never uploaded. Preserve older exact packages as rollback.
 
-## Next step
+## Completed
 
-User installs the delivered package and repeats the same physical load.
-When they say the scene is visible, collect `/data/darkmessiah/dm_ps4.log` over
-FTP before any app restart (startup overwrites it). Compare map-start ->
-lightmaps with Load Fast 1, check same read work and CPU-clock validity, and
-keep user-visible completion separate from marker timing.
+On 2026-12-08 the user confirmed "ja det här är snabbt nog" and requested
+commit/push. The loading optimization is accepted; no further performance
+experiment is pending. This is user-observed hardware acceptance, not a new
+measured PS4 speedup percentage. Preserve the exact accepted package above.
 
 Accepted Load Fast 1 baseline: `build-ps4/load-fast1/physical/user-faster.log`,
 27.079 s elapsed / 20.471 s process CPU in first map-start -> lightmaps interval;
@@ -40,7 +39,6 @@ user confirmed clearly faster than Profile 2 (32.627 s).
 Rollback: `/data/pkg/DarkMessiah-Load-Fast1-20261207.pkg`, SHA256
 `6f041ad147cd0f3142c4c44669b4dcda6c441012de700318478db3b7323009f3`.
 
-After physical evaluation, the next separate experiment is bounded archive
-caching/read-ahead; existing VPK stdio buffers are already 64 KB. Measure read
-patterns before changing them. Do not mix an unmeasured I/O change into this
-candidate or replace the exact physically accepted artifacts with rebuilds.
+Archive caching/read-ahead remains an optional future idea, not active work.
+Existing VPK stdio buffers are already 64 KB. If loading work is requested
+again, measure before changing them and retain the accepted package.
