@@ -1,3 +1,4 @@
+#include "dm_ui_state.h"
 #ifdef __PS4__
 #include "ps4_guest_profile.h"
 #endif
@@ -1487,7 +1488,7 @@ extern void recomp_files_unlock(void);
     if (strcmp(name, "DrawEdge") == 0) { sc_stdcall_ret(cpu, 4, 1); return 1; }
     if (strcmp(name, "DrawFocusRect") == 0) { sc_stdcall_ret(cpu, 2, 1); return 1; }
     if (strcmp(name, "DrawTextA") == 0) { sc_stdcall_ret(cpu, 5, 16); return 1; }
-    if (strcmp(name, "ShowCursor") == 0) { sc_stdcall_ret(cpu, 1, sc_arg32(cpu, 0) ? 0u : 0xFFFFFFFFu); return 1; }
+    if (strcmp(name, "ShowCursor") == 0) { sc_stdcall_ret(cpu, 1, (uint32_t)dm_ui_show_cursor(sc_arg32(cpu, 0) != 0)); return 1; }
     if (strcmp(name, "GetCursorPos") == 0) {
         extern void hal_sc2_get_cursor(int *x, int *y) __attribute__((weak));
         extern int  hal_sc2_is_live_window(void) __attribute__((weak));

@@ -1,3 +1,4 @@
+#include "dm_ui_state.h"
 #include "recomp_import_handlers.h"
 #include "recomp_cpu.h"
 #include "dm_load_profile.h"
@@ -1668,7 +1669,10 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "RegCreateKeyExA") == 0) {
         uint32_t pout = arg32(cpu, 7), pdisp = arg32(cpu, 8);
         if (pout) mem_w32(cpu, pout, 0x50000001u);
-        if (pdisp) mem_w32(cpu, pdisp, 1u);
+        /* Our flat store exposes logical keys even when a value is absent.
+         * Claiming NEW_KEY makes the game overwrite saved gamma/first-run
+         * values with defaults before it even tries RegQueryValueExA. */
+        if (pdisp) mem_w32(cpu, pdisp, 2u); /* REG_OPENED_EXISTING_KEY */
         stdcall_ret(cpu, 9, 0);
         return;
     }
@@ -1833,7 +1837,7 @@ void recomp_win32_dispatch(RecompCpu *cpu, uint32_t idx) {
     if (strcmp(name, "DefWindowProcW") == 0) { stdcall_ret(cpu, 4, 0); return; }
     if (strcmp(name, "UpdateWindow") == 0) { stdcall_ret(cpu, 1, 1); return; }
     if (strcmp(name, "SetFocus") == 0) { stdcall_ret(cpu, 1, g_hwnd); return; }
-    if (strcmp(name, "SetCursor") == 0) { stdcall_ret(cpu, 1, 0); return; }
+    if (strcmp(name, "SetCursor") == 0) { stdcall_ret(cpu, 1, dm_ui_set_cursor(arg32(cpu, 0))); return; }
     if (strcmp(name, "SetWindowPos") == 0) { stdcall_ret(cpu, 7, 1); return; }
     if (strcmp(name, "SetWindowLongA") == 0) { stdcall_ret(cpu, 3, 0); return; }
     if (strcmp(name, "GetWindowLongA") == 0) { stdcall_ret(cpu, 2, 0); return; }

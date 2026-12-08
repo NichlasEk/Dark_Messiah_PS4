@@ -497,3 +497,50 @@ Load Fast 2 package above is accepted on physical PS4. This is qualitative
 loading acceptance; no new timed physical comparison is claimed. Preserve the
 accepted artifact and end the current optimization work. Archive caching is
 an optional future experiment, not pending work for this request.
+
+# UI Flow 1: cursor visibility and first-run gamma — 2026-12-08
+
+User requests no pointer during videos/scenes and gamma calibration only until
+first successful save, retaining manual Options access. Physical registry was
+read without modification; it already contains mm_gamma_already_set=1.
+
+Root cause of recurring gamma: RegCreateKeyExA always returned NEW_KEY (1).
+The original engine registry reader interprets that disposition as permission
+to overwrite a persisted value with its default, so startup resets the gamma
+flag to zero. The existing flat store exposes logical keys (RegOpenKey already
+always succeeds); RegCreate now returns OPENED_EXISTING_KEY (2). Missing values
+still follow the original query-missing/default path. Saved values are read.
+No gamma panel, Options handler, default gamma value, or user config is patched.
+
+ShowCursor now tracks the Win32 display counter, and SetCursor preserves its
+handle/NULL visibility and returns the previous handle. A shared atomic cursor
+policy combines these requests with FPS mode and active Bink lifetimes. Both
+PS4 Vulkan presentation and software scanout use it; Wayland's SDL pointer also
+uses it. Each successful Bink open suppresses the pointer until its close;
+failed opens do not increment the count, and nested videos are supported.
+Closing a video restores the game's requested visibility, not forced visibility.
+
+`tests/test_ui_flow.py` exercises the actual registry shim block and locally
+extracted original engine reader. Fresh process: default gamma flag zero; save
+1.85 and confirmation=1; new process: preserved values with zero default writes.
+Manual subsequent gamma save/read still works. Cursor counter nesting, NULL
+handles, FPS suppression and nested video open/close sequences pass.
+
+Isolated native integration (`build-ps4/ui-flow/`, copied cfg/save, linked assets,
+8 GiB limit) confirms the actual startup gamma-controller panel pointer is
+nonzero for a fresh registry and zero for the saved physical registry copy.
+The debugger stops these menu checks deliberately after observation. Initial
+modal-menu frame-limit shutdown did not terminate that loop; the bounded test
+was corrected to stop at the observation instead of waiting for app exit.
+A real Bink run reports open count=1, cursor visible=0, close count=0.
+A separate main-menu observation reports cursor visible=1. The l00 scene at
+frame 180 reports cursor visible=0 even with FPS suppression disabled (the
+engine chose a NULL cursor); this 200-frame integration exits normally (0).
+Debugger scripts/logs: gamma/menu/video/scene under the artifact directory.
+Linux and PS4 builds pass. Physical UI behavior still requires user testing.
+
+UI Flow 1 package passes all 29 checks. Exact local artifact:
+`build-ps4/ui-flow/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`.
+SHA-256: `23912f31b65426a668c83b92a3610594d9305532fae1aa37ddbcb7b18aa3044e`.
+FTP upload and full readback verified 167378944 bytes at `/data/pkg/DarkMessiah-UI-Flow1-20261208.pkg`
+on `.242:2121`. Physical UI test pending; no live settings or saves changed.

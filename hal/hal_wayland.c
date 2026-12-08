@@ -1,3 +1,4 @@
+#include "dm_ui_state.h"
 /* Native Linux Wayland + Vulkan-ready HAL for Dark Messiah Static Recomp */
 #include "recomp_hal.h"
 
@@ -245,6 +246,7 @@ void hal_shutdown(void) {
 
 static void pump_sdl_events(void) {
     if (g_headless) return;
+    SDL_ShowCursor(dm_ui_cursor_visible(g_rel_mouse) ? SDL_ENABLE : SDL_DISABLE);
     SDL_Event ev;
     int lw = g_width, lh = g_height;
     if (g_win) SDL_GetWindowSize(g_win, &lw, &lh);
@@ -305,7 +307,7 @@ static void pump_sdl_events(void) {
                 int dn = (ev.type == SDL_KEYDOWN);
                 if (dn && ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && g_rel_mouse) {
                     SDL_SetRelativeMouseMode(SDL_FALSE);
-                    SDL_ShowCursor(SDL_ENABLE);
+                    SDL_ShowCursor(dm_ui_cursor_visible(0) ? SDL_ENABLE : SDL_DISABLE);
                     g_rel_mouse = 0;
                 }
                 uint32_t vk = sdl_scancode_to_vk(ev.key.keysym.scancode);
@@ -430,7 +432,7 @@ int hal_sc2_is_live_window(void) {
 void hal_sc2_get_cursor(int *x, int *y) {
     if (g_rel_mouse && (SDL_GetTicks() - g_last_setcursor_ms) > 250u) {
         SDL_SetRelativeMouseMode(SDL_FALSE);
-        SDL_ShowCursor(SDL_ENABLE);
+        SDL_ShowCursor(dm_ui_cursor_visible(0) ? SDL_ENABLE : SDL_DISABLE);
         g_rel_mouse = 0;
     }
     if (x) *x = g_mouse_x;
@@ -568,7 +570,7 @@ void hal_get_mouse_pos(int *out_x, int *out_y) {
     pump_sdl_events();
     if (g_rel_mouse && (SDL_GetTicks() - g_last_setcursor_ms) > 250u) {
         SDL_SetRelativeMouseMode(SDL_FALSE);
-        SDL_ShowCursor(SDL_ENABLE);
+        SDL_ShowCursor(dm_ui_cursor_visible(0) ? SDL_ENABLE : SDL_DISABLE);
         g_rel_mouse = 0;
     }
     if (out_x) *out_x = g_mouse_x;

@@ -1,5 +1,20 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
+**2026-12-08 — UI Flow 1 delivered for physical testing:** cursor visibility now
+honors ShowCursor/SetCursor and Bink playback in PS4 scanout and Wayland.
+Gamma first-run state is preserved: the flat registry store no longer falsely
+reports NEW_KEY and causes the engine to overwrite saved values with defaults.
+The Options gamma path remains intact. Native checks confirm fresh gamma panel
+present / saved panel absent, pointer hidden during video and l00 scene, pointer
+visible in the main menu, and video suppression released on close. Registry
+restart and cursor-state tests, Linux/PS4 builds and 29 package checks pass.
+FTP upload and full readback verified:
+`/data/pkg/DarkMessiah-UI-Flow1-20261208.pkg` on `.242` (167378944 bytes).
+SHA-256: `23912f31b65426a668c83b92a3610594d9305532fae1aa37ddbcb7b18aa3044e`.
+Physical UI acceptance is pending. The console's existing gamma flag is already
+saved, so the first launch of this update should skip calibration. No live
+configuration or saves were changed. Keep the accepted Load Fast 2 as rollback.
+
 **2026-12-08 — Load Fast 2 accepted on physical PS4:** the material CRT
 getter now accepts the game's actual FLS path, with current IAT validation and
 fallback to original initialization. TLS/FLS/error imports have direct handlers.

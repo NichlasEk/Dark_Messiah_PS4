@@ -31,6 +31,7 @@ endif()
 set(RECOMP_RUNTIME_SOURCES
     runtime/main.c
     runtime/dm_load_profile.c
+    runtime/dm_ui_state.c
     runtime/recomp_runtime.c
     runtime/recomp_win32.c
     runtime/recomp_win32_sc.c

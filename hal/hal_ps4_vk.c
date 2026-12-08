@@ -1,3 +1,4 @@
+#include "dm_ui_state.h"
 #include "recomp_hal.h"
 #include "ps4_overlay.h"
 
@@ -823,7 +824,7 @@ int hal_present(void) {
         g_cur_scanout = dst_base;
         ovl_render_menu(ovl_draw_rect_1080p);
         g_cur_scanout = NULL;
-    } else if (!g_fps_mode) {
+    } else if (dm_ui_cursor_visible(g_fps_mode)) {
         /* Draw crisp Terran-green RTS arrow cursor on PS4 1080p scanout */
         static const uint16_t k_cur_mask[16] = {
             0x8000,0xC000,0xE000,0xF000,0xF800,0xFC00,0xFE00,0xFF00,
@@ -1092,7 +1093,7 @@ void hal_sc2_get_cursor(int *x, int *y) {
 }
 
 int hal_sc2_cursor_visible(void) {
-    return !g_fps_mode;
+    return dm_ui_cursor_visible(g_fps_mode);
 }
 
 uint16_t hal_sc2_get_key_state(int vk) {

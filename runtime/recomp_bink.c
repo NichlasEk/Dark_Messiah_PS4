@@ -1,3 +1,4 @@
+#include "dm_ui_state.h"
 #include "recomp_cpu.h"
 
 #include <libavcodec/avcodec.h>
@@ -35,6 +36,7 @@ static inline void b_stdcall_ret(RecompCpu *cpu, int num_args, uint32_t retval) 
 
 typedef struct {
     int             in_use;
+    int             cursor_suppressed;
     uint32_t        guest_bink;   /* 32-bit guest HBINK struct VA */
     uint32_t        guest_fb;     /* 32-bit guest BINKFRAMEBUFFERS VA */
     AVFormatContext *fmt;
@@ -73,6 +75,7 @@ static DmBinkSlot *find_bink(uint32_t guest_va) {
 
 static void bink_close_slot(RecompCpu *cpu, DmBinkSlot *b) {
     if (!b || !b->in_use) return;
+    if (b->cursor_suppressed) dm_ui_video_close();
     uint32_t elapsed = hal_get_time_ms() - (uint32_t)b->start_ms;
     fprintf(stderr, "[bink-ff] Closed 0x%08x (decoded=%u, frame_num=%u/%u, eof=%d, elapsed=%ums)\n",
             b->guest_bink, b->decoded_frames, b->frame_num, b->frames, b->eof, elapsed);
@@ -274,6 +277,8 @@ static uint32_t bink_open_impl(RecompCpu *cpu, uint32_t name_va, uint32_t flags)
 
     fprintf(stderr, "[bink-ff] Opened %s (flags=0x%x, %ux%u, %u frames @ %u/%u fps, audio=%d) -> 0x%08x\n",
             host_path, flags, b->width, b->height, b->frames, b->fps_num, b->fps_den, b->actx != NULL, gva);
+    dm_ui_video_open();
+    b->cursor_suppressed = 1;
     return gva;
 }
 
