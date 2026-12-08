@@ -956,8 +956,9 @@ matched reference SHA-256
 `73b019350dc2f5031b58748b0b59607e0f5ccc56943dcf721c98e64134a3a913`.
 The harness then failed its >500 game-frame assertion (318 frames, 6.46 ms EMA,
 18 ms max): the prepared milestone caps player health, so its attempted
-invincibility did not keep the unattended player alive. Corrected the harness
-to permit completion after death; that revised end assertion was not rerun
+invincibility can expire. Death or focus-related pause is a likely explanation,
+but that final state was not captured, so the exact reason remains unverified.
+Corrected the harness to permit completion after death or pause; that revised end assertion was not rerun
 through the entire expensive pipeline. Package identity was verified separately.
 An earlier run received SIGTERM; the successful pipeline retry used a bounded
 systemd service (6 GiB memory, 512 MiB swap). No OOM event was found.

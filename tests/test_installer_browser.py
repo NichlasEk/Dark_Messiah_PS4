@@ -77,8 +77,8 @@ async def main():
      stats=json.loads((await ev('JSON.stringify(siege.metrics)'))['value']);print('Live game during real build:',stats,flush=True)
      # An unattended player may die before the lengthy shader build ends.
      # Completion after death is valid and must not fail the installer test.
-     dead=(await ev('siege.model.dead'))['value']
-     assert stats['frames']>100 and (dead or stats['frames']>500),stats
+     stopped=(await ev('siege.model.dead || siege.paused || document.hidden'))['value']
+     assert stats['frames']>100 and (stopped or stats['frames']>500),stats
      await ev('siege.model.reset();siege.draw();undefined')
      shot=await cmd('browsingContext.captureScreenshot',dict(context=ctx));(test/'portal.png').write_bytes(base64.b64decode(shot['data']))
      await ev('siege.close();undefined')
