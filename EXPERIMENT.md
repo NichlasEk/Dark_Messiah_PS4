@@ -948,3 +948,18 @@ assembly. Restore/profile, VCS, shader-length and Siege model/pipeline tests
 passed. Desktop unit tests passed using the existing isolated Desktop venv.
 The physical-console retry success applies to the earlier installer; 0.03
 physical installation and full campaign completion remain unverified.
+
+Full Firefox release run completed the link, all 1,773 graphics variants,
+1,772 PS4 shaders, verification of all 150 files and automatic package assembly.
+All six ordered milestones and the sent/portal state passed. The generated PKG
+matched reference SHA-256
+`73b019350dc2f5031b58748b0b59607e0f5ccc56943dcf721c98e64134a3a913`.
+The harness then failed its >500 game-frame assertion (318 frames, 6.46 ms EMA,
+18 ms max): the prepared milestone caps player health, so its attempted
+invincibility did not keep the unattended player alive. Corrected the harness
+to permit completion after death; that revised end assertion was not rerun
+through the entire expensive pipeline. Package identity was verified separately.
+An earlier run received SIGTERM; the successful pipeline retry used a bounded
+systemd service (6 GiB memory, 512 MiB swap). No OOM event was found.
+The uploaded installer was downloaded from GitHub and matched local SHA-256
+`b530ae544a2515e736ed65ceb8144532880ced2b482efeceae1e94479e877ee7`.
