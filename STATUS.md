@@ -1,5 +1,61 @@
 # Dark Messiah of Might and Magic (Static Recompilation) — Status
 
+**2026-12-08 — Intro Gap Fix 2 accepted by the user.** The user considers the
+result sufficient and requested commit/push. Performance work stops here.
+The delivered package remains unchanged (SHA256
+`fb3167fd31025119c535caa42e11883c8e72c9463a3191f4081c630eadb415c2`).
+Acceptance is qualitative; no new Fix 2 physical timing or helper-adoption log
+was retrieved. The measured 17.492 s interval belongs to Fix 1.
+
+**2026-12-08 — Intro Gap Fix 2 delivered:** physical Fix 1 log shows gap
+17.492 s and converter 3.052 s (previously ~26 s / 11.255 s). Fix 2 fuses large
+BGR/intensity row work and shares it between the caller and two persistent
+helpers. Exact-state/output, stride/fallback and concurrent-caller tests pass;
+native linked-function check confirms two helpers. Linux/PS4 builds, 29 package
+checks and FTP readback pass. `/data/pkg/DarkMessiah-Intro-Gap-Fix2-20261208.pkg`
+awaits physical adoption/timing/visual acceptance; work remains uncommitted.
+
+**2026-12-08 — Intro Gap Fix 1 delivered:** Profile 4 confirms 11.255 s in
+large format 3->5 conversions. A fingerprinted native grayscale-row prefix
+preserves exact byte output and CPU/x87 exit state; all 16777216 RGB values and
+edge cases pass differential tests. Local kernel benchmark ~12x, not a PS4
+speedup claim. Linux/PS4 builds, native linked-function check, 29 package checks
+and FTP readback pass. `/data/pkg/DarkMessiah-Intro-Gap-Fix1-20261208.pkg` awaits
+physical timing and visual acceptance. Work remains uncommitted.
+
+**2026-12-08 — Intro Gap Profile 4 delivered:** Profile 3 isolates two guest
+texture-path intervals repeated 36 times each (11.783 s total). One includes
+the material image converter. Profile 4 records actual conversion formats,
+dimensions and parent duration; native checks and both builds pass, 29 package
+checks and FTP readback verified. `/data/pkg/DarkMessiah-Intro-Gap-Profile4-20261208.pkg`
+awaits physical repeat. No performance fix yet; changes remain uncommitted.
+
+**2026-12-08 — Intro Gap Profile 3 delivered:** init-only COM durations and
+between-call gaps now include guest code addresses. Linux/PS4 builds, native
+activation/termination check, profiler tests, 29 package checks and full FTP
+readback pass. `/data/pkg/DarkMessiah-Intro-Gap-Profile3-20261208.pkg` awaits a
+physical repeat; no performance fix yet. See HANDOFF.md for next analysis step.
+
+**2026-12-08 — Physical Profile 2 analyzed:** post-Intro gap ~26.12 s.
+Client initialization accounts for a 15.799 s marker interval and material
+initialization 4.563 s (~78% combined). Target creation/drain spans are <1 ms.
+Preparing init-only COM/gap tracing to distinguish slow port calls from guest
+work; exact culprit and a speedup remain unproven.
+
+**2026-12-08 — Intro Gap Profile 2 delivered:** physical Profile 1 confirms
+25.395 s from Intro.bik close to next Present, with 24.667 s process CPU.
+Named engine initialization tracking now distinguishes server/client/VGUI/audio
+steps; 41 native markers verified. Linux/PS4 builds, regression tests, package
+checks and FTP readback pass. `/data/pkg/DarkMessiah-Intro-Gap-Profile2-20261208.pkg`
+is awaiting a physical repeat. No speedup claimed; investigation is uncommitted.
+
+**2026-12-08 — New Game black interval: diagnostic package delivered.**
+User means the transition after the story movie. Existing log cannot identify
+its boundaries; do not attribute the observed startup frame gap to this yet.
+`/data/pkg/DarkMessiah-Intro-Gap-Profile1-20261208.pkg` adds movie, target creation
+and graphics wait timing. Builds/tests/package checks and FTP readback pass.
+Physical repeat pending; this is instrumentation, no measured speedup yet.
+
 **2026-12-08 — UI Flow 1 delivered for physical testing:** cursor visibility now
 honors ShowCursor/SetCursor and Bink playback in PS4 scanout and Wayland.
 Gamma first-run state is preserved: the flat registry store no longer falsely

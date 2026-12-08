@@ -1,5 +1,6 @@
 #include "recomp_cpu.h"
 #include "dm_load_profile.h"
+#include "dm_image_workers.h"
 #include "recomp_hal.h"
 #include "dm_dll_map.h"
 
@@ -333,6 +334,7 @@ int main(int argc, char **argv) {
     push32(&cpu, RECOMP_RETURN_SENTINEL);
     dm_load_mark("launcher-enter");
     recomp_call(&cpu, launcher_main);
+    dm_image_workers_shutdown();
     dm_load_stop();
 
     fprintf(stderr, "[dm] LauncherMain returned eax=0x%08x halted=%d exit=%u calls=%llu\n",

@@ -28,9 +28,9 @@ static void profile_log(const char *fmt, ...) {
 #endif
 }
 
-static int enabled, stopping, started;
+static int enabled, stopping, started, init_active;
 static pthread_t reporter;
-static uint64_t epoch, frames, after_map;
+static uint64_t epoch, frames, after_map, after_video;
 static struct { uint64_t calls, wall, cpu, bytes, cpu_missing, max_wall; } totals[DM_LOAD_KINDS];
 static const char *names[]={"path","open","read-lock","read","seek","memory-copy","dll","steam-lock","vpk-read","loose-read","steam-open"};
 static pthread_mutex_t output_lock=PTHREAD_MUTEX_INITIALIZER;
@@ -71,6 +71,20 @@ void dm_load_end(int k,DmLoadSpan s,uint64_t bytes) {
     while(wall>old && !__atomic_compare_exchange_n(&totals[k].max_wall,&old,wall,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
     errno=saved;
 }
+void dm_load_stage(const char *name,DmLoadSpan s,uint64_t minimum_us) {
+    if(!s.wall)return;
+    int saved=errno;
+    uint64_t end=wall_us(), cpu=cpu_us(), elapsed=end-s.wall;
+    if(elapsed>=minimum_us) {
+        pthread_mutex_lock(&output_lock);
+        profile_log("[load-stage] name=%s start_us=%llu end_us=%llu wall_us=%llu thread_cpu_us=%llu cpu_valid=%d frames=%llu\n",
+            name,(unsigned long long)(s.wall-epoch),(unsigned long long)(end-epoch),
+            (unsigned long long)elapsed,(unsigned long long)(s.cpu && cpu>=s.cpu?cpu-s.cpu:0),
+            s.cpu && cpu>=s.cpu,(unsigned long long)__atomic_load_n(&frames,__ATOMIC_RELAXED));
+        pthread_mutex_unlock(&output_lock);
+    }
+    errno=saved;
+}
 static void snapshot(const char *event) {
     pthread_mutex_lock(&output_lock);
     struct rusage u; int valid=getrusage(RUSAGE_SELF,&u)==0;
@@ -87,7 +101,29 @@ static void snapshot(const char *event) {
     }
     pthread_mutex_unlock(&output_lock);
 }
-void dm_load_mark(const char *event) { if(enabled)snapshot(event); }
+int dm_load_init_active(void) {
+    return enabled && __atomic_load_n(&init_active,__ATOMIC_RELAXED);
+}
+void dm_load_init_phase(const char *name,uint32_t available) {
+    if(!enabled)return;
+    int saved=errno;
+    char event[128]="init:";
+    unsigned n=0;
+    while(n<available && n<sizeof(event)-6 && name[n]) {
+        unsigned char ch=(unsigned char)name[n];
+        event[5+n]=(ch>32 && ch<127)?ch:'_';
+        ++n;
+    }
+    event[5+n]=0;
+    if(!strcmp(event,"init:Sys_Init()"))__atomic_store_n(&init_active,1,__ATOMIC_RELAXED);
+    snapshot(event);
+    errno=saved;
+}
+void dm_load_mark(const char *event) {
+    if(!enabled)return;
+    if(!strncmp(event,"video-closed:",13))__atomic_store_n(&after_video,1,__ATOMIC_RELAXED);
+    snapshot(event);
+}
 void dm_load_debug(const char *s) {
     if(!enabled || !s)return;
     if(!strncmp(s,"Spawn Server ",13)){__atomic_store_n(&after_map,1,__ATOMIC_RELAXED);snapshot("map-start");}
@@ -99,8 +135,10 @@ void dm_load_debug(const char *s) {
 }
 void dm_load_present(void) {
     if(!enabled)return;
+    __atomic_store_n(&init_active,0,__ATOMIC_RELAXED);
     uint64_t n=__atomic_add_fetch(&frames,1,__ATOMIC_RELAXED);
     if(n==1)snapshot("first-present");
+    if(__atomic_exchange_n(&after_video,0,__ATOMIC_RELAXED))snapshot("first-present-after-video");
     if(__atomic_exchange_n(&after_map,0,__ATOMIC_RELAXED))snapshot("first-present-after-map-marker");
 }
 static void *report(void *unused) {

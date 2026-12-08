@@ -1,3 +1,4 @@
+#include "dm_load_profile.h"
 /* sc2_d3d9v.c — backend Vulkan headless du D3D9 de recomp-sc2 (passe 5c).
  *
  * Ce que le jeu fait réellement par frame (TRACE-PASSE4, 600 frames : Clear×4803,
@@ -1828,7 +1829,7 @@ static int soumettre(void)
  * et avant toute destruction ou réallocation d'image, de vue, de mémoire ou de tampon que le GPU
  * peut encore lire ; seule exception : ce qui passe par les libérations différées, qui attendent
  * leur emplacement. Rend 0, -1 si une soumission ou une attente échoue. */
-static int attendre_tout(int motif)
+static int attendre_tout_impl(int motif)
 {
 #ifdef __PS4__
     ps4_flip_wait_idle();
@@ -1864,6 +1865,14 @@ static int attendre_tout(int motif)
     oq_completed = oq_serial; /* Preserve completion before any fence is reset/reused. */
     for (int i = 0; i < V.n_empl; i++) { chrono_relever(i); empl_liberer(i); empl_pool_raz(i); }   /* passe 10s en tête : fences passées */
     return r;
+}
+
+/* These spans can nest in target creation; do not add them as disjoint time. */
+static int attendre_tout(int motif) {
+    DmLoadSpan span=dm_load_begin();
+    int result=attendre_tout_impl(motif);
+    dm_load_stage("graphics-drain",span,1000);
+    return result;
 }
 
 int d3dv_query_supported(void) { return V.actif && oq_precise; }
@@ -2144,7 +2153,7 @@ static void cible_liberer(cible *t)
     t->vue = VK_NULL_HANDLE; t->img = VK_NULL_HANDLE; t->mem = VK_NULL_HANDLE;
 }
 
-static int cible_creer(cible *t)
+static int cible_creer_impl(cible *t)
 {
     VkImageUsageFlags u;
     if (t->prof) {
@@ -2252,6 +2261,15 @@ static int cible_creer(cible *t)
     }
 #endif
     return 0;
+}
+
+static int cible_creer(cible *t) {
+    DmLoadSpan span=dm_load_begin();
+    int result=cible_creer_impl(t);
+    char name[80];
+    snprintf(name,sizeof name,"target-create-%ux%u-%s",t->w,t->h,t->prof?"depth":"color");
+    dm_load_stage(name,span,1000);
+    return result;
 }
 
 /* 21/10 : ombres ACTIVES par défaut (SC2_OMBRES=0 pour les couper) — c'est alors le réglage « Ombres » du jeu qui

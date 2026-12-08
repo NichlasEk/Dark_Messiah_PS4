@@ -544,3 +544,227 @@ UI Flow 1 package passes all 29 checks. Exact local artifact:
 SHA-256: `23912f31b65426a668c83b92a3610594d9305532fae1aa37ddbcb7b18aa3044e`.
 FTP upload and full readback verified 167378944 bytes at `/data/pkg/DarkMessiah-UI-Flow1-20261208.pkg`
 on `.242:2121`. Physical UI test pending; no live settings or saves changed.
+
+## 2026-12-08 — New Game post-story black-screen investigation
+
+User clarified the target is after the story movie when selecting New Game,
+not the startup logos. Retrieved physical log and independently hashed installed
+`/user/app/DMMM00001/app.pkg`: exact UI Flow 1 package. The old log has no video
+boundaries. It shows frame 645 unchanged from 26.21 through 48.39 seconds and
+frame 646 at 50.41 seconds, but this cannot yet be attributed to the requested
+transition. Repeated render-target allocations and mixed CPU/idle intervals are
+present; no proof that shader compilation dominates. First Present does not
+necessarily mean a visible loading screen.
+
+Added optional load-profile records for successful Bink open/close (basename),
+first Present after close, video cleanup duration, target creation and graphics
+drain spans >=1 ms. Includes metadata probe opens/closes, so match the actual
+story playback using filename, timestamps and frame counts. GPU synchronization
+and rendering behavior remain unchanged. Durations may nest; analyzer prints
+slowest stages without summing them. Unit checks cover stage duration, threshold,
+errno preservation, one-shot video Present marker and profiler opt-out. Linux
+and PS4 builds and registry/UI regression checks pass. No speedup claimed yet.
+
+Diagnostic package: `/data/pkg/DarkMessiah-Intro-Gap-Profile1-20261208.pkg`
+SHA256: `e79195bd83160aef26925ad72cc2c1e2ab8d1a9d3d086b6e8cd25af285f6be53` (167378944 bytes).
+29 package checks and full FTP readback verified. All artifacts under
+`build-ps4/intro-gap/`. Preserve UI Flow 1 and accepted Load Fast 2 as rollback.
+Next: install diagnostic package, choose New Game and play through the story
+movie/black interval/loading screen; leave the game running for log retrieval.
+Then attribute the precise interval before choosing an optimization.
+
+Native isolated playback check captured completed Ubisoft (239 frames) and
+Arkane (247 frames) movies, their close markers and subsequent Presents, then
+Intro.bik playback. The conditional debugger stop used the BGRA frame counter,
+which does not advance on this movie path; the run was stopped with SIGINT to
+the test inferior, followed by debugger quit (not normal game completion).
+No console or unrelated application was stopped. This confirms marker plumbing,
+not the PS4 New Game interval or a performance improvement.
+
+## 2026-12-08 — Intro Gap Profile 1 retrieved; engine init tracker located
+
+Physical `physical-profile1.log`: final Intro.bik close 28.109406 s, next
+Present 53.504563 s: 25.395157 s wall, 24.667136 s process CPU. Bink cleanup
+0.759 ms. No target creation or graphics-drain span exceeded the 1 ms threshold.
+Read durations in that interval: VPK 0.809220 s (25.9448 MiB), loose 0.265166 s
+(11.5069 MiB); these counters are thread sums and can overlap other work.
+CPU-heavy initialization is the leading explanation, not a proven disk/GPU stall.
+
+Linux perf access was denied even for user-only cycles; no system permissions
+were changed. Bounded GDB MI sampling (91 stacks, 50 ms interval, stopped at
+map-start) found engine Host_Init, server/client initialization, VGUI resource
+parsing and string comparisons. This is native attribution, not PS4 cost proof.
+Located the original init tracker fn_201904b0: its first argument contains the
+engine's phase name. Read-only GDB logging confirmed the names. The exploratory
+run was stopped with SIGINT after collecting the needed markers, not normal
+completion (the movie/render path does not honor the BGRA frame cutoff).
+
+Profile 2 adds a fingerprint-guarded observation hook to that tracker. No guest
+register/memory changes, no rendering or synchronization changes. Tests verify
+state preservation, bounded strings, sanitized marker names, errno preservation
+and opt-out. The follow-up native integration stops deliberately at the first
+main-loop entry after initialization and confirms all named markers. Largest
+native marker intervals: ClientDLL_Init 0.895 s; server init 0.789 s; EngineVGui
+0.183 s; audio cache about 0.21 s each of two passes. These are intervals until
+the next marker, not exclusive function timings. Do not extrapolate to PS4.
+Evidence is under build-ps4/intro-gap/trace/. Next physical run should identify
+which named subsystem dominates the observed 25-second gap before optimization.
+
+Profile 2 delivery: `/data/pkg/DarkMessiah-Intro-Gap-Profile2-20261208.pkg`, 167378944 bytes,
+SHA256 `9f3776b4c74b6ac9db8a5fa8a62b6dda75123d728af1b25cc855bcbf87538ca6`. Linux/PS4 builds, unit/regression checks,
+41 native init markers, all 29 package checks and full FTP readback verified.
+Pending physical repeat; no performance fix or speedup claimed. Changes remain
+uncommitted pending investigation. Preserve both profile packages and UI Flow 1.
+
+## 2026-12-08 — Physical Profile 2: client and material initialization dominate
+
+Retrieved log to `build-ps4/intro-gap/physical-profile2.log` before restart.
+Final Intro.bik close 23.338 s; first subsequent Present 49.458 s (~26.120 s).
+Named marker intervals: ClientDLL_Init 15.799 s, InitMaterialSystem 4.563 s,
+server init 1.899 s, EngineVGui 1.118 s, audio cache 0.749 + 0.839 s.
+Client and material together represent ~78% of this observed interval.
+Material and client intervals contain repeated render-target reallocation
+batches, yet target-create and graphics-drain spans remain below 1 ms. These
+markers identify subsystems, not an exact slow function. Native timings are
+especially unrepresentative for InitMaterialSystem (~0.011 s vs 4.563 s PS4).
+
+Profile 3 adds bounded init-only COM spans (>10 ms) and gaps between outer COM
+calls (>100 ms), including guest return addresses and thread CPU duration.
+Each thread tracks its own context/depth, excluding nested COM and other threads.
+Capture starts at Sys_Init and ends at the next Present. The unit test verifies
+activation, termination and opt-out; GPU and guest behavior are unchanged.
+
+Profile 3 native integration confirms init tracing active before first Present
+and inactive after it. Captured guest-gap return addresses plus a slow COM draw;
+controlled GDB stop after the Present (not full application exit). Initial Linux
+build failed because dm_load_profile.h was placed before _GNU_SOURCE; moved it
+after the feature macro and rebuilt. Evidence: trace/verify3.log.
+
+Profile 3 delivered: `/data/pkg/DarkMessiah-Intro-Gap-Profile3-20261208.pkg`, 167378944 bytes,
+SHA256 `54355bccd389047b881d4e5615a58d13346095630f735464a72889d9b077f89c`. Linux/PS4 builds, profiler tests,
+native enable/disable integration and 29 package checks pass; full FTP readback
+verified. Physical repeat pending, no speedup claimed. No live cfg/save edits.
+
+## 2026-12-08 — Physical Profile 3: repeated guest texture paths
+
+Saved physical-profile3.log before restart. User played the full Intro.bik this
+time; compare durations after final movie close, not total boot time.
+36 guest gaps 00d5da0d -> 00d5e2e9 total 7.500427 s; 36 gaps
+00d5e316 -> 00d5dbf3 total 4.282529 s. Each is almost entirely thread CPU.
+These are between-call intervals, not timings of individual named functions.
+A separate 3.105880 s gap leads to first drawing. No multi-second COM method
+was recorded; the next discriminator is inside the guest texture path.
+
+Read-only native GDB resolved the vtable at shaderapi global 00dc4a8c to
+materialsystem fn_00c8a700, which delegates to image converter fn_00cac140.
+The 00d5da0d -> 00d5e2e9 interval includes this call. The other interval leads
+to CreateTexture. Native upload instrumentation (1525 calls through init) is
+much faster; repeating with PS4 launch flags did not reproduce the slow calls.
+Native data cannot identify the physical conversion formats/dimensions.
+
+Profile 4 adds fingerprinted cleanup-scope spans for fn_00c8a700, including
+source/destination formats and width/height, plus parent fn_00c8b2a0. Only active
+during the already-bounded init trace, reporting spans >=1 ms. The original
+guest code/return behavior remains intact. Tests check cleanup on both normal
+and early return, exact CPU/memory preservation, plus prior profiler checks.
+Generated guest bodies remain ignored; only observation helpers and guards are
+tracked. Scripts/logs: build-ps4/intro-gap/trace/{texture,upload,upload-flags}.*.
+
+Profile 4 native integration logged real fmt12->12 1024x2048 and fmt3->3
+1024x1024 conversions, and verified init trace 1 before Present / 0 after.
+Both builds pass. This validates telemetry only, not a physical speedup.
+
+Profile 4 delivered: `/data/pkg/DarkMessiah-Intro-Gap-Profile4-20261208.pkg`, 167378944 bytes,
+SHA256 `678bc8f6fb1f3d15ebf7cac0c496ae885b3fd5324ac6b81aa93c2e1ff8df3883`. Linux/PS4 builds,
+profiler state/cleanup tests, native real-conversion/trace-stop integration,
+29 package checks and full FTP readback verified. Physical repeat pending;
+no speedup claimed. Live settings and saves unchanged.
+
+## 2026-12-08 — Physical Profile 4 confirms grayscale conversion; Fix 1
+
+Retrieved physical-profile4.log. Format 3 -> 5 conversion takes 7.503418 s for
+36 calls at 2048x1024, plus 3.751719 s for 72 calls at 1024x512: 11.255137 s
+inside the actual converter. The corresponding 36 guest gaps total 7.505932 s,
+confirming attribution rather than merely correlation. Parent 00c8b2a0 has no
+>=1 ms records. The other repeated guest gap remains 4.283401 s, unoptimized.
+
+Local guest tables resolve format 3 decode to fn_00ca5320 (BGR to RGBA) and
+format 5 encode to fn_00ca4e00 (weighted intensity). The latter emulates x87
+operations and calls the float-to-integer helper for every pixel. Fix 1 adds a
+fingerprint-guarded native prefix to this row loop. Uses the identical guest
+float constants promoted to double, identical operation order and positive
+truncation. Leaves the final pixel in the original loop to preserve exact CPU,
+flags and x87 exit state. Falls back for overlap, unusual weights, invalid
+bounds or overlap with the scratch stack. No changes to image quality/settings.
+
+Differential tests extract local original bodies (not committed) and compare
+all 16777216 RGB inputs, varying alpha, full CPU/x87 exit state and output bytes;
+also short/zero rows, four rounding modes, grayscale values, overlap and changed
+weights. Both ordinary and PS4 memory helper modes pass under GCC and Clang.
+The harness resets argument slots between runs because the original overwrites
+its first stack argument. Dead stack scratch is not part of output comparison.
+Clang row benchmark: lifted 1.307/1.324 s vs prefix 0.110/0.110 s (~12x). This
+is kernel performance only, not a projected PS4 or whole-transition speedup.
+New code: runtime/dm_image_hotpaths.h; tests/test_intensity_hotpath.py; guarded
+in tools/dm_hotpaths.py. All previous accepted artifacts remain intact.
+
+Linux and PS4 Fix 1 builds pass. Native integration runs through initialization,
+then calls the actual linked fn_00ca4e00 on an isolated guest allocation: red,
+green, blue and white produce [76,149,29,255]. Controlled debugger stop afterwards;
+not a physical test or whole-game playability claim. verify-fix1.log captures it.
+
+Fix 1 delivered: `/data/pkg/DarkMessiah-Intro-Gap-Fix1-20261208.pkg`, 167378944 bytes,
+SHA256 `f6c649c2d569fa3dcb91ed95598332fc3f39b3d345fc09f7abc98a11e4d5c207`. All 29 package
+checks and full FTP readback verified. Physical speedup/visual acceptance pending.
+
+## 2026-12-08 — Physical Fix 1 retrieved; cooperative image conversion Fix 2
+
+User observed perhaps a small improvement and requested cooperating threads /
+offload. Retrieved physical-fix1.log before restart: final Intro.bik-close to
+next Present is 17.492440 s, versus ~26 s previous instrumentation runs. The
+actual format 3->5 converter totals 2.033203 + 1.018852 = 3.052055 s, down from
+11.255137 s in Profile 4. Other repeated guest gap remains 4.281948 s. Run/cache
+conditions are not controlled; the user's visual assessment remains separate.
+
+Fix 2 fuses BGR decode + intensity encode for disjoint complete rows, leaving
+the final row in the original guest path to preserve CPU/flags/x87 and temporary
+row output. Guards validate callbacks, weights, strides, buffer ranges, overlap
+and stack separation. Large jobs (>=262144 pixels, >=3 prefix rows) use a bounded
+persistent pool of two helpers plus the caller; small jobs stay inline. Only
+pixel pointers/dimensions enter workers, never guest CPU or graphics commands.
+Submissions serialize; completions synchronize before guest execution resumes.
+Creation failure reduces workers or falls back to serial. Shutdown joins helpers;
+future calls run serial. DM_IMAGE_WORKERS=0 permits a serial control run.
+First three large jobs report actual helper count in [load-stage] records.
+
+Differential tests compare the extracted original complete-row loop vs prefix
+for full CPU/x87 and pixel/padding results across dimensions/strides/modes, up
+to 2048x1024. Guard fallback checks plus four simultaneous callers, repeated jobs,
+shutdown and post-shutdown serial calls pass with both guest memory models.
+Local 36-image benchmark: serial 0.1796/0.1755 s wall vs two helpers
+0.1215/0.1216 s (~31-32% shorter); CPU sums increase as expected. This is native
+kernel evidence, not PS4/whole-loading proof. The full 16777216-color intensity
+comparison still passes. No live settings or saves changed.
+
+Native linked-function integration: after initialization, call the actual
+fn_00cac140 with a disjoint 2048x1024 BGR image in guest memory. All 2097152
+result bytes match expected intensity 21. [load-stage] confirms image-workers-2
+and both helper threads join at shutdown (verify-fix2.log). Controlled GDB exit
+following this check; no claim of whole-game or physical acceptance.
+
+Fix 2 delivered: `/data/pkg/DarkMessiah-Intro-Gap-Fix2-20261208.pkg`, 167378944 bytes,
+SHA256 `fb3167fd31025119c535caa42e11883c8e72c9463a3191f4081c630eadb415c2`. Linux/PS4 builds,
+29 package checks and full FTP readback verified. Physical helper adoption,
+whole-transition timing and visual acceptance remain pending.
+
+## 2026-12-08 — User acceptance and publication
+
+**2026-12-08 — Intro Gap Fix 2 accepted by the user.** The user considers the
+result sufficient and requested commit/push. Performance work stops here.
+The delivered package remains unchanged (SHA256
+`fb3167fd31025119c535caa42e11883c8e72c9463a3191f4081c630eadb415c2`).
+Acceptance is qualitative; no new Fix 2 physical timing or helper-adoption log
+was retrieved. The measured 17.492 s interval belongs to Fix 1.
+
+Existing tests/build/package evidence was reviewed before publication; only
+acceptance documentation changed after delivery. No new performance claims.

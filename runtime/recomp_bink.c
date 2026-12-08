@@ -1,3 +1,4 @@
+#include "dm_load_profile.h"
 #include "dm_ui_state.h"
 #include "recomp_cpu.h"
 
@@ -37,6 +38,7 @@ static inline void b_stdcall_ret(RecompCpu *cpu, int num_args, uint32_t retval) 
 typedef struct {
     int             in_use;
     int             cursor_suppressed;
+    char            profile_name[96];
     uint32_t        guest_bink;   /* 32-bit guest HBINK struct VA */
     uint32_t        guest_fb;     /* 32-bit guest BINKFRAMEBUFFERS VA */
     AVFormatContext *fmt;
@@ -75,6 +77,10 @@ static DmBinkSlot *find_bink(uint32_t guest_va) {
 
 static void bink_close_slot(RecompCpu *cpu, DmBinkSlot *b) {
     if (!b || !b->in_use) return;
+    int opened = b->cursor_suppressed;
+    DmLoadSpan close_span = dm_load_begin();
+    char close_event[128];
+    snprintf(close_event,sizeof close_event,"video-closed:%s",b->profile_name);
     if (b->cursor_suppressed) dm_ui_video_close();
     uint32_t elapsed = hal_get_time_ms() - (uint32_t)b->start_ms;
     fprintf(stderr, "[bink-ff] Closed 0x%08x (decoded=%u, frame_num=%u/%u, eof=%d, elapsed=%ums)\n",
@@ -88,6 +94,10 @@ static void bink_close_slot(RecompCpu *cpu, DmBinkSlot *b) {
     if (b->fmt) avformat_close_input(&b->fmt);
     if (b->guest_bink) recomp_heap_free(cpu, b->guest_bink);
     memset(b, 0, sizeof(*b));
+    if (opened) {
+        dm_load_stage("video-close",close_span,0);
+        dm_load_mark(close_event);
+    }
 }
 
 static inline int16_t flt_to_s16(float v) {
@@ -277,6 +287,11 @@ static uint32_t bink_open_impl(RecompCpu *cpu, uint32_t name_va, uint32_t flags)
 
     fprintf(stderr, "[bink-ff] Opened %s (flags=0x%x, %ux%u, %u frames @ %u/%u fps, audio=%d) -> 0x%08x\n",
             host_path, flags, b->width, b->height, b->frames, b->fps_num, b->fps_den, b->actx != NULL, gva);
+    const char *profile_base = strrchr(host_path,'/');
+    snprintf(b->profile_name,sizeof b->profile_name,"%s",profile_base?profile_base+1:host_path);
+    char open_event[128];
+    snprintf(open_event,sizeof open_event,"video-open:%s",b->profile_name);
+    dm_load_mark(open_event);
     dm_ui_video_open();
     b->cursor_suppressed = 1;
     return gva;

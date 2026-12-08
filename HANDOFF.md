@@ -1,39 +1,30 @@
-# UI Flow 1 — physical test pending, 2026-12-08
+# Intro Gap Fix 2 — accepted, performance work complete
 
-Repo: `/run/media/nichlas/Liteon500MB/Dark_Messiah_PS4`, branch `main`.
+Repo `/run/media/nichlas/Liteon500MB/Dark_Messiah_PS4`, branch `main`.
 
-User requests cursor hidden in video/scenes, gamma calibration only until first
-save, and manual gamma access via Options. Implemented shared cursor visibility
-state (ShowCursor counter, SetCursor handle/NULL, active Bink lifetimes, FPS
-mode), connected to PS4 Vulkan/software presentation and Wayland.
+**2026-12-08 — Intro Gap Fix 2 accepted by the user.** The user considers the
+result sufficient and requested commit/push. Performance work stops here.
+The delivered package remains unchanged (SHA256
+`fb3167fd31025119c535caa42e11883c8e72c9463a3191f4081c630eadb415c2`).
+Acceptance is qualitative; no new Fix 2 physical timing or helper-adoption log
+was retrieved. The measured 17.492 s interval belongs to Fix 1.
 
-Gamma root cause: RegCreateKeyExA always reported NEW_KEY, causing the original
-engine reader to overwrite saved defaults. It now reports EXISTING_KEY in our
-flat logical-key store; missing values still take the original default path.
-No gamma/Options panel code or user settings were patched.
+Delivered: `/data/pkg/DarkMessiah-Intro-Gap-Fix2-20261208.pkg`, 167378944 bytes.
+Preserved rollback: `/data/pkg/DarkMessiah-Intro-Gap-Fix1-20261208.pkg`, SHA256
+`f6c649c2d569fa3dcb91ed95598332fc3f39b3d345fc09f7abc98a11e4d5c207`.
+Load Fast 2 and UI Flow 1 also remain preserved. No live cfg/save edits.
 
-Tests pass: actual registry block + extracted engine reader in fresh/restarted
-processes, subsequent gamma saves, nested cursor/video behavior; isolated native
-starts show fresh gamma panel present and saved panel absent. Real movie run
-hides cursor and releases video count on close. Main menu cursor is visible;
-l00 scene cursor is hidden even ignoring FPS-mode suppression. Scene run exits
-normally. Native evidence is not physical proof. Linux and PS4 builds pass.
+Included work: movie/init/COM/texture load profiling; fingerprinted exact-output
+intensity row optimization; fused BGR/intensity rows with two helpers plus the
+caller for large images, original final row preserving guest state. Thread
+creation failure and post-shutdown calls fall back to serial operation.
 
-## Exact delivered package
+Validation: full 16777216-color output and CPU/x87 comparisons; complete-row,
+stride, rounding, fallback and concurrent-caller tests; native linked-function
+checks; Linux/PS4 builds; 29 package checks and full FTP readback. Native worker
+benchmark is not a physical speedup measurement. All detailed experiments and
+limitations are in EXPERIMENT.md; local artifacts under build-ps4/intro-gap/.
 
-FTP: `/data/pkg/DarkMessiah-UI-Flow1-20261208.pkg` on `192.168.32.242:2121`.
-Local: `build-ps4/ui-flow/package/IV0000-DMMM00001_00-DARKMESSIAHRECOM.pkg`
-SHA256: `23912f31b65426a668c83b92a3610594d9305532fae1aa37ddbcb7b18aa3044e`
-167378944 bytes, 29 package checks, full FTP readback verified.
-Artifacts/scripts/logs are under `build-ps4/ui-flow/` (ignored).
-
-## Next step
-
-User installs UI Flow 1 and verifies no pointer over movies/scenes, pointer
-returns in menus, startup skips already-saved gamma, and Options still permits
-gamma adjustment. The console already has mm_gamma_already_set=1; do not delete
-it to force a first-run test without user request. No live config/save changes.
-
-Accepted rollback: `/data/pkg/DarkMessiah-Load-Fast2-20261208.pkg`, SHA256
-`e059574b7a9f0b8f8a9961e20ba2d9bcafe7dd6aca60d71fb21451a79f42ad6a`.
-Loading is accepted as fast enough; no further performance work is pending.
+No further optimization or console test is requested. If the user reopens the
+investigation, retrieve the current log before restarting. Remaining repeated
+~4.28 s guest path was not optimized. Keep generated game code/data local.

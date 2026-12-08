@@ -3113,6 +3113,15 @@ static void sample_present(CPU *cpu, uint64_t entered, int sampled, uint32_t ret
 }
 #endif
 
+/* Only profile startup initialization, stopping at its first Present.
+ * TLS and depth exclude other threads/recursive COM calls from guest gaps. */
+static __thread struct {
+    CPU *cpu;
+    unsigned depth;
+    uint32_t previous_ret;
+    DmLoadSpan previous_end;
+} init_com;
+
 int sc2_com_call(CPU *c, uint32_t va)
 {
     if (va < SC2_COM_BASE || va >= SC2_COM_END) return 0;
@@ -3145,7 +3154,29 @@ int sc2_com_call(CPU *c, uint32_t va)
         current_draw_phase = DRAW_SETUP;
     }
 #endif
+    int init_outer = dm_load_init_active() && init_com.depth == 0;
+    DmLoadSpan init_span = {0,0};
+    if (init_outer) {
+        char label[100];
+        if (init_com.cpu == c && init_com.previous_end.wall) {
+            snprintf(label,sizeof label,"guest-gap-%08x-to-%08x",init_com.previous_ret,ret);
+            dm_load_stage(label,init_com.previous_end,100000);
+        }
+        init_span=dm_load_begin();
+    }
+    ++init_com.depth;
     uint32_t r = m->fn(c, self, a);
+    --init_com.depth;
+    if (init_outer) {
+        char label[128];
+        snprintf(label,sizeof label,"com-%s-%s-ret%08x",k->iface,m->nom,ret);
+        dm_load_stage(label,init_span,10000);
+        init_com.cpu=c;
+        init_com.previous_ret=ret;
+        init_com.previous_end=dm_load_begin();
+    } else if (!init_com.depth) {
+        init_com.previous_end=(DmLoadSpan){0,0};
+    }
 #ifdef __PS4__
     if (m->fn == m_Present) {
         sample_present(c, entered, sampled, ret);

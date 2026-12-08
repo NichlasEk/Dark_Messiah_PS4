@@ -2,6 +2,16 @@
 #define DM_HOTPATHS_H
 #include "recomp_cpu.h"
 #include "recomp_import_handlers.h"
+#include "dm_load_profile.h"
+/* Observe the engine init tracker without changing guest registers or memory. */
+static inline void dm_profile_init_phase(RecompCpu *cpu) {
+    uint8_t *_mem=cpu->mem; (void)_mem;
+    if(cpu->mem_size<8u || cpu->esp>cpu->mem_size-8u)return;
+    uint32_t name=mem_r32(cpu,cpu->esp+4u);
+    if(name>=cpu->mem_size)return;
+    dm_load_init_phase((const char *)cpu->mem+name,cpu->mem_size-name);
+}
+
 /* Fingerprinted materialsystem CRT thread-data getter, initialized TLS only.
  * The nonzero original path preserves every register except EAX and ESP. */
 static inline int dm_material_existing_thread_data(RecompCpu *cpu) {
