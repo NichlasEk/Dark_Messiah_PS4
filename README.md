@@ -5,7 +5,7 @@ Statisk x86-32-rekompilering och zero-copyright **EutherPort**-port av *Dark Mes
 1. **Linux native Wayland + Vulkan** — full 3D-grafik, belysning, ljud, WASD + 1:1 mouselook, Save/Load, live brightness/gamma och persistent inställningsregister.
 2. **PlayStation 4 (OpenOrbis + `vulkan-ps4` + `opengnm` + `opengnm-psbc`)** — körs i 3D på riktig PS4-hårdvara (GoldHEN) med 1 772 förkompilerade AMD GCN ISA-shaders, full 3D-belysning, Darkvision (3D LUT), ljud, Save/Load och DualShock 4-stöd.
 
-> **Zero-Copyright Policy:** Detta arkiv innehåller **0 byte** upphovsrättsskyddad spelkod, binärer (`.exe`/`.dll`), lyftad C-kod (`generated/`), eller spelresurser (`.vpk`/`.bik`). Spelaren tillhandahåller sin egen lagliga PC/Steam-installation.
+> **Distributionsinnehåll:** Arkivet och installerpaketet innehåller ingen originalspelkod, spelbinärer (`.exe`/`.dll`), lyftad spelkod (`generated/`) eller extraherade spelresurser (`.vpk`/`.bik`). Spelaren tillhandahåller sin egen lagliga PC/Steam-installation. Skärmbilderna nedan används för dokumentation.
 
 ## Download & install (English)
 
@@ -23,6 +23,27 @@ optional **Blade & Mana: The Siege** minigame while you wait.
 **Early playtest release:** the full campaign has not been verified. Save often
 and [report reproducible problems](https://github.com/NichlasEk/Dark_Messiah_PS4/issues),
 with the installer version, level, console model and steps to reproduce.
+
+
+## Screenshots
+
+### EutherPort installer
+
+![EutherPort installer screen with gothic artwork, QR code and browser instructions](docs/screenshots/eutherport-installer.png)
+
+*Rendered preview of the PS4 installer interface. The displayed IP is an example;
+the QR code points to `eutherport.local`.*
+
+### Dark Messiah in shadPS4
+
+![Master Phenrig in the prologue, captured in shadPS4](docs/screenshots/shadps4-phenrig.png)
+
+*Master Phenrig in the opening scene.*
+
+![Prologue gameplay with the Spider Key objective and player HUD, captured in shadPS4](docs/screenshots/shadps4-prologue.png)
+
+*Prologue gameplay and the Spider Key objective. These are unmodified shadPS4
+captures, not physical PS4 captures; emulator rendering artifacts are visible.*
 
 
 ---
