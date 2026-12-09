@@ -30,6 +30,7 @@ ls -lh "$EBOOT"
 STAGE="${DM_PKG_STAGE:-$recomp_dir/build-ps4/pkg}"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/sce_sys/about" "$STAGE/sce_module"
+cp "$recomp_dir/tools/pkg-AGENTS.md" "$STAGE/AGENTS.md"
 
 cp "$EBOOT" "$STAGE/eboot.bin"
 cp "$SAMPLE_DIR/sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
